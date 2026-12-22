@@ -26,6 +26,7 @@ impl ConversationView {
             || self.draft_active
             || self.shared_active()
             || self.recap_active()
+            || self.assignments_active()
             || self.notes_space().is_some()
         {
             return;

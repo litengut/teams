@@ -130,7 +130,15 @@ impl ActivityCenter {
         self.request_avatars(cx);
     }
 
+    /// The window shows this org or account again, and with it the open conversation.
+    pub fn came_back(&mut self, cx: &mut Context<Self>) {
+        self.on_selection(cx);
+    }
+
     fn on_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.app.read(cx).shown {
+            return;
+        }
         let Some(conversation_id) = self.selected_conversation(cx) else {
             return;
         };
@@ -161,7 +169,8 @@ impl ActivityCenter {
     }
 
     fn in_foreground(&self, conversation_id: &str, cx: &mut Context<Self>) -> bool {
-        self.selected_conversation(cx).as_deref() == Some(conversation_id)
+        self.app.read(cx).shown
+            && self.selected_conversation(cx).as_deref() == Some(conversation_id)
             && self
                 .main_window
                 .update(cx, |_, window, _| window.is_window_active())

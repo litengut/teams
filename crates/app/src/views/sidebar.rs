@@ -22,6 +22,7 @@ use super::channel_admin_dialogs::{confirm_delete_channel, open_edit_channel_dia
 use super::chat_menu::{ChatMenuTarget, MenuContext, chat_menu};
 use super::create_channel_dialog::open_create_channel_dialog;
 use super::last_views::LastViews;
+use super::leaving::Leaving;
 use super::scroll_edge::{scroll_offset, with_top_edge};
 use super::section_dialog::{SectionNameTarget, open_section_name_dialog};
 use super::widgets::{count_badge, icon, menu_icon, page_header, symbol, unread_marker};
@@ -113,6 +114,7 @@ pub enum SidebarTab {
     Activity,
     Chats,
     Channels,
+    Assignments,
     Calendar,
     Calls,
     Agents,
@@ -124,6 +126,7 @@ impl SidebarTab {
             SidebarTab::Activity => tr("rail.activity"),
             SidebarTab::Chats => tr("rail.chat"),
             SidebarTab::Channels => tr("rail.teams"),
+            SidebarTab::Assignments => tr("assignments.title"),
             SidebarTab::Calendar => tr("rail.calendar"),
             SidebarTab::Calls => tr("rail.calls"),
             SidebarTab::Agents => tr("rail.agents"),
@@ -136,6 +139,7 @@ impl SidebarTab {
             SidebarTab::Activity => "activity",
             SidebarTab::Chats => "chats",
             SidebarTab::Channels => "channels",
+            SidebarTab::Assignments => "assignments",
             SidebarTab::Calendar => "calendar",
             SidebarTab::Calls => "calls",
             SidebarTab::Agents => "agents",
@@ -147,6 +151,7 @@ impl SidebarTab {
             SidebarTab::Activity,
             SidebarTab::Chats,
             SidebarTab::Channels,
+            SidebarTab::Assignments,
             SidebarTab::Calendar,
             SidebarTab::Calls,
             SidebarTab::Agents,
@@ -393,6 +398,7 @@ pub struct SidebarView {
     revealed_channel_teams: HashSet<String>,
     hidden_teams_open: bool,
     chats_scroll: ScrollHandle,
+    leaving: Option<Leaving>,
     older_chats_trigger_top: Cell<Option<f32>>,
     older_chats_seen: Cell<(bool, bool)>,
     section_ids: RefCell<Vec<String>>,
@@ -521,6 +527,7 @@ impl SidebarView {
             revealed_channel_teams: HashSet::new(),
             hidden_teams_open: false,
             chats_scroll: ScrollHandle::new(),
+            leaving: None,
             older_chats_trigger_top: Cell::new(None),
             older_chats_seen: Cell::new((false, false)),
             section_ids: RefCell::new(Vec::new()),
@@ -582,6 +589,7 @@ impl SidebarView {
             SidebarTab::Calendar => state.calendar_available(),
             SidebarTab::Channels => state.mode.capabilities().teams_and_channels,
             SidebarTab::Calls => state.mode.capabilities().calls(),
+            SidebarTab::Assignments => state.assignments_available(),
             SidebarTab::Activity | SidebarTab::Chats => true,
         }
     }
@@ -657,6 +665,7 @@ impl SidebarView {
             SidebarTab::Chats => self.state.read(cx).adjacent_chat_selection(step),
             SidebarTab::Channels => self.adjacent_channel_id(step, cx).map(Selection::Channel),
             SidebarTab::Activity
+            | SidebarTab::Assignments
             | SidebarTab::Calendar
             | SidebarTab::Calls
             | SidebarTab::Agents => None,
@@ -945,6 +954,28 @@ impl SidebarView {
                     .update(cx, |state, cx| state.toggle_collapsed(&id, cx));
             }))
             .context_menu(move |popup, _, _| section_menu(popup, &menu_state, &menu))
+    }
+
+    pub(super) fn set_leaving(&mut self, leaving: Option<Leaving>, cx: &mut Context<Self>) {
+        self.leaving = leaving;
+        cx.notify();
+    }
+
+    /// The height of the quick views while they stand at the top of the chat list.
+    pub(super) fn quick_views_in_place(&self, cx: &App) -> Option<f32> {
+        let in_place = self.tab == SidebarTab::Chats
+            && !self.chat_filter.is_active()
+            && !self.state.read(cx).new_chat
+            && f32::from(scroll_offset(&self.chats_scroll).y) == 0.;
+        in_place.then(|| {
+            let collapsed = self
+                .state
+                .read(cx)
+                .collapsed
+                .contains(QUICK_VIEWS_SECTION_ID);
+            let rows = if collapsed { 0 } else { QUICK_VIEWS.len() };
+            SECTION_GAP + SECTION_HEIGHT + rows as f32 * QUICK_ROW_HEIGHT
+        })
     }
 
     fn quick_views_section(&self, cx: &mut Context<Self>) -> (Div, f32) {
@@ -1389,7 +1420,8 @@ impl SidebarView {
         }
         if !self.chat_filter.is_active() {
             let (quick_views, quick_height) = self.quick_views_section(cx);
-            list = list.child(quick_views);
+            let kept = self.leaving.is_some_and(|leaving| leaving.kept.quick_views);
+            list = list.child(quick_views.when(kept, |section| section.invisible()));
             y += quick_height;
         }
         for (section, section_menu) in sections.iter().zip(section_menus) {
@@ -2455,7 +2487,9 @@ impl Render for SidebarView {
                 Some(panel) => panel.clone().into_any_element(),
                 None => div().into_any_element(),
             },
-            SidebarTab::Calls | SidebarTab::Calendar => div().into_any_element(),
+            SidebarTab::Calls | SidebarTab::Calendar | SidebarTab::Assignments => {
+                div().into_any_element()
+            }
         };
         let header = match self.tab {
             SidebarTab::Chats => Some(
@@ -2481,18 +2515,52 @@ impl Render for SidebarView {
                     .child(self.channel_filter_bar(cx)),
             ),
             SidebarTab::Agents => Some(page_header(&self.tab.title())),
-            SidebarTab::Activity | SidebarTab::Calls | SidebarTab::Calendar => None,
+            SidebarTab::Activity
+            | SidebarTab::Calls
+            | SidebarTab::Calendar
+            | SidebarTab::Assignments => None,
         };
         v_flex()
             .debug_selector(|| "shell/islands/sidebar".into())
             .w_full()
             .h_full()
             .flex_none()
-            .bg(theme::surface())
             .rounded(px(10.))
             .overflow_hidden()
-            .children(header)
-            .child(body)
+            .map(|list| match self.leaving {
+                None => list.bg(theme::surface()).children(header).child(body),
+                Some(leaving) if !leaving.kept.list_header => list
+                    .bg(theme::surface())
+                    .opacity(leaving.opacity)
+                    .children(header)
+                    .child(body),
+                Some(leaving) => {
+                    let kept = leaving
+                        .kept
+                        .quick_views
+                        .then(|| self.quick_views_in_place(cx))
+                        .flatten();
+                    list.children(header.map(|header| header.invisible()))
+                        .child(
+                            v_flex()
+                                .relative()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .opacity(leaving.opacity)
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .top(px(kept.unwrap_or(0.)))
+                                        .left_0()
+                                        .right_0()
+                                        .bottom_0()
+                                        .bg(theme::surface()),
+                                )
+                                .child(body),
+                        )
+                }
+            })
     }
 }
 

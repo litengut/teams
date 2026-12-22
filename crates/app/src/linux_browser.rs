@@ -21,6 +21,8 @@ const META_EMAIL: &str = "me_email";
 const META_UPN: &str = "me_upn";
 const META_USER_ID: &str = "me_user_id";
 const HIDE_STABLE_CHECKS: u32 = 4;
+/// Pause between two checks for a service's token: each may ask Microsoft for one.
+const SERVICE_CHECK_GAP: Duration = Duration::from_secs(5);
 /// A refusal sooner than this after a guest window signed in means the window did not help: leave instead.
 const GUEST_RENEW_GAP: Duration = Duration::from_secs(10 * 60);
 // Chromium: MSAL key budget (500 ms) + CDP close (up to 3 s) + profile release (2 s) must fit.
@@ -62,6 +64,18 @@ struct Host {
     /// Guest tenant the shared tab is (or will be) on after a guest sign-in. Survives hide so a later
     /// MFA page in headless does not open the plain home sign-in window.
     guest_session_tenant: Mutex<Option<String>>,
+    /// The service the visible window signs in to, besides Teams itself.
+    service_sign_in: Mutex<Option<ServiceSignIn>>,
+    /// No window shows the account yet: a sign-in window waits until one does.
+    in_background: AtomicBool,
+    sign_in_waits: AtomicBool,
+}
+
+#[derive(Clone, Copy)]
+struct ServiceSignIn {
+    resource: &'static str,
+    checked: Option<std::time::Instant>,
+    ready: bool,
 }
 
 fn describe_browser_error(error: &browser::BrowserError) -> String {
@@ -145,7 +159,31 @@ impl BrowserHost {
             guest_sign_in_tries: AtomicU8::new(0),
             guest_sign_in_tenant: Mutex::new(None),
             guest_session_tenant: Mutex::new(None),
+            service_sign_in: Mutex::new(None),
+            in_background: AtomicBool::new(false),
+            sign_in_waits: AtomicBool::new(false),
         }))
+    }
+
+    /// The account only syncs behind another one: a sign-in window nobody asked for stays away.
+    pub fn keep_in_background(&self) {
+        self.0.in_background.store(true, Ordering::SeqCst);
+    }
+
+    /// A window shows the account now, and with it the sign-in window that waited.
+    pub fn bring_forward(&self) {
+        self.0.in_background.store(false, Ordering::SeqCst);
+        if self.0.sign_in_waits.swap(false, Ordering::SeqCst) {
+            self.request_login_window(false);
+        }
+    }
+
+    fn holds_sign_in(&self) -> bool {
+        let held = self.0.in_background.load(Ordering::SeqCst);
+        if held {
+            self.0.sign_in_waits.store(true, Ordering::SeqCst);
+        }
+        held
     }
 
     fn browser(&self) -> Option<browser::Browser> {
@@ -201,6 +239,7 @@ impl BrowserHost {
         match event {
             BackendEvent::Connection(crate::backend::ConnectionState::Online) => {
                 // Also a sign-in that needed no window.
+                self.0.sign_in_waits.store(false, Ordering::SeqCst);
                 self.0.typed_email.forget();
                 self.set_login_launch(LoginLaunch::Idle);
                 self.publish_sign_in(BrowserSignInState::Idle);
@@ -218,6 +257,9 @@ impl BrowserHost {
             }
             BackendEvent::Connection(crate::backend::ConnectionState::LoginRequired) => {
                 if self.0.consumer_refused.load(Ordering::SeqCst) {
+                    return;
+                }
+                if self.holds_sign_in() {
                     return;
                 }
                 self.request_login_window(false);
@@ -383,6 +425,48 @@ impl BrowserHost {
             .unwrap_or(0)
     }
 
+    /// See [`crate::browser_control::BrowserControl::sign_in_for`].
+    fn request_service_sign_in(&self, resource: &'static str) {
+        self.request_login_window(true);
+        if let Ok(mut slot) = self.0.service_sign_in.lock() {
+            *slot = Some(ServiceSignIn {
+                resource,
+                checked: None,
+                ready: false,
+            });
+        }
+    }
+
+    /// Whether the window may hide as far as the service it was opened for is concerned.
+    async fn service_ready(&self, browser: &browser::Browser) -> bool {
+        let resource = {
+            let Ok(mut slot) = self.0.service_sign_in.lock() else {
+                return true;
+            };
+            let Some(wanted) = slot.as_mut() else {
+                return true;
+            };
+            if wanted.ready {
+                return true;
+            }
+            if wanted
+                .checked
+                .is_some_and(|checked| checked.elapsed() < SERVICE_CHECK_GAP)
+            {
+                return false;
+            }
+            wanted.checked = Some(std::time::Instant::now());
+            wanted.resource
+        };
+        let ready = browser.teams_service_ready(resource).await;
+        if let Ok(mut slot) = self.0.service_sign_in.lock()
+            && let Some(wanted) = slot.as_mut()
+        {
+            wanted.ready = ready;
+        }
+        ready
+    }
+
     fn trigger_live_retry(&self) {
         if let Ok(slot) = self.0.live_retry.lock()
             && let Some(retry) = slot.as_ref()
@@ -406,6 +490,11 @@ impl BrowserHost {
                 self.publish_sign_in_host(&mut shown_host, None);
                 self.set_guest_sign_in_tenant(None);
                 self.set_guest_sign_in_since(None);
+                if self.login_launch() != LoginLaunch::Opening
+                    && let Ok(mut slot) = self.0.service_sign_in.lock()
+                {
+                    *slot = None;
+                }
                 continue;
             }
             let status = browser.status().await.ok();
@@ -427,7 +516,9 @@ impl BrowserHost {
                         .teams_guest_sign_in_ready(realm, self.guest_sign_in_since_ms())
                         .await
             } else {
-                teams_loaded && browser.teams_sign_in_ready().await
+                teams_loaded
+                    && browser.teams_sign_in_ready().await
+                    && self.service_ready(&browser).await
             };
             if sign_in_window_step(
                 &mut tracker,
@@ -458,6 +549,7 @@ impl BrowserHost {
                     }
                     headless_notify.notify_waiters();
                     self.trigger_live_retry();
+                    let _ = self.0.ui_events.send(BackendEvent::SignedIn);
                 }
             }
         }
@@ -516,7 +608,7 @@ impl BrowserHost {
         self.publish_sign_in(BrowserSignInState::Opening);
         app_base::runtime::handle().spawn(async move {
             let first_run = !Path::new(&supervisor_browser.config().profile).exists();
-            let outcome = if first_run {
+            let outcome = if first_run && !host.0.in_background.load(Ordering::SeqCst) {
                 host.publish_sign_in(BrowserSignInState::Opening);
                 supervisor_browser.login_window().await
             } else {
@@ -551,6 +643,9 @@ impl BrowserHost {
                         }
                         if supervisor_browser.is_visible_managed() {
                             host.publish_sign_in(BrowserSignInState::AwaitingSignIn);
+                            continue;
+                        }
+                        if host.holds_sign_in() {
                             continue;
                         }
                         // After a guest sign-in the shared tab stays on that tenant. Opening the plain
@@ -637,6 +732,10 @@ impl crate::browser_control::BrowserControl for BrowserHost {
 
     fn open_login_window(&self, force: bool) {
         self.request_login_window(force);
+    }
+
+    fn sign_in_for(&self, resource: &'static str) {
+        self.request_service_sign_in(resource);
     }
 }
 

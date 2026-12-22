@@ -13,8 +13,9 @@ use teams_core::{ForcedAvailability, ForcedKind, PresenceStatus, WorkLocationKin
 
 use super::avatar::{person_avatar, status_glyph, with_presence, with_presence_badge};
 use super::widgets::{count_badge, icon, menu_icon, symbol};
+use crate::account_actions::OpenIn;
 use crate::app_state::AppState;
-use crate::data::{Person, PresenceKind};
+use crate::data::{Person, Presence, PresenceKind};
 use crate::i18n::{tr, tr_with};
 use crate::notify::pause;
 use crate::own_status::{
@@ -29,6 +30,7 @@ pub(crate) const TITLE_AVATAR_SIZE: f32 = 28.;
 pub(crate) const OWN_AVATAR_DISC: &str = "shell/title-bar/own-status/avatar/disc";
 pub(crate) const SETTINGS_MORE_TAG: &str = "shell/title-bar/settings-more";
 pub(crate) const SIGN_OUT_TAG: &str = "shell/title-bar/own-status/sign-out";
+pub(crate) const OTHER_ACCOUNT_TAG: &str = "shell/title-bar/own-status/other-account";
 const VIEW_ACCOUNT_URL: &str = "https://myaccount.microsoft.com";
 const TITLE_PRESENCE_SIZE: f32 = 14.;
 const HEADER_AVATAR_SIZE: f32 = 40.;
@@ -39,6 +41,19 @@ const OWN_STATUS_BUTTON_SIZE: f32 =
 const PRESENCE_ICON_SIZE: f32 = 14.;
 const ICON_COLUMN: f32 = 16.;
 const HEADER_INSET: f32 = 24.;
+const CONTENT_WIDTH: f32 = MENU_WIDTH - HEADER_INSET;
+const ACCOUNT_GAP: f32 = 12.;
+const ADD_ACCOUNT_CIRCLE: f32 = 28.;
+/// From a row's content to the edges of the menu, so that a band fills its width.
+const BAND_LEFT: f32 = 16.;
+const BAND_RIGHT: f32 = 12.;
+/// Half the gap between two rows, so that neighbouring bands meet.
+const BAND_OVERLAP: f32 = 1.;
+const LIST_PADDING: f32 = 4.;
+/// `theme.radius_lg`, the corners of every popup.
+const MENU_RADIUS: f32 = 10.;
+/// The title bar above the menu and a margin below it. The menu scrolls in what is left.
+const TITLE_AND_MARGIN: f32 = 60.;
 const SIGN_IN_ICON_SIZE: f32 = 14.;
 const SIGN_IN_BADGE_SIZE: f32 = 14.;
 const SIGN_IN_BADGE_ICON_SIZE: f32 = 10.;
@@ -187,53 +202,71 @@ fn header(context: &MenuContext, cx: &App) -> Div {
             .text_color(color)
             .child(text)
     };
-    h_flex()
-        .w(px(MENU_WIDTH - HEADER_INSET))
+    // Teams puts the open organization above the account.
+    let org = state
+        .orgs
+        .current()
+        .map(|org| org.name.clone())
+        .unwrap_or_default();
+    v_flex()
+        .w(px(CONTENT_WIDTH))
         .ml(px(-(ICON_COLUMN + 4.)))
         .py(px(6.))
-        .gap(px(10.))
-        .items_center()
-        .child(avatar)
+        .gap(px(8.))
         .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
+            h_flex()
+                .w_full()
+                .gap(px(8.))
+                .items_center()
                 .child(
-                    h_flex()
-                        .w_full()
-                        .gap(px(8.))
-                        .items_center()
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text())
+                        .child(org),
+                )
+                .child(sign_out_link(sign_out_app)),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .gap(px(ACCOUNT_GAP))
+                .items_center()
+                .child(avatar)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
                         .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
+                            line(context.person.display_name.clone(), theme::text())
                                 .text_size(px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::text())
-                                .child(context.person.display_name.clone()),
+                                .font_weight(FontWeight::SEMIBOLD),
                         )
-                        .child(sign_out_link(sign_out_app)),
-                )
-                .child(line(context.email.clone(), theme::text_muted()))
-                .child(
-                    h_flex()
-                        .id("status-menu-view-account")
-                        .gap(px(4.))
-                        .items_center()
-                        .cursor_pointer()
-                        .text_size(px(12.))
-                        .text_color(theme::text_soft())
-                        .hover(|link| link.text_color(theme::accent_text()))
-                        .child(tr("status_menu.view_account"))
-                        .child(menu_icon(IconName::ExternalLink).size(px(12.)))
-                        .on_click(|_, _, cx| app_base::open_link::open_url(cx, VIEW_ACCOUNT_URL)),
-                )
-                .children(
-                    context
-                        .note
-                        .clone()
-                        .map(|note| line(note, theme::text_soft())),
+                        .child(line(context.email.clone(), theme::text_muted()))
+                        .child(
+                            h_flex()
+                                .id("status-menu-view-account")
+                                .gap(px(4.))
+                                .items_center()
+                                .cursor_pointer()
+                                .text_size(px(12.))
+                                .text_color(theme::text_soft())
+                                .hover(|link| link.text_color(theme::accent_text()))
+                                .child(tr("status_menu.view_account"))
+                                .child(menu_icon(IconName::ExternalLink).size(px(12.)))
+                                .on_click(|_, _, cx| {
+                                    app_base::open_link::open_url(cx, VIEW_ACCOUNT_URL)
+                                }),
+                        )
+                        .children(
+                            context
+                                .note
+                                .clone()
+                                .map(|note| line(note, theme::text_soft())),
+                        ),
                 ),
         )
 }
@@ -271,9 +304,9 @@ fn status_menu(
         .min_w(px(MENU_WIDTH))
         .item(PopupMenuItem::element(move |_, cx| {
             header(&header_context, cx)
-        }))
-        .separator();
-    org_items(popup, &context.app, cx)
+        }));
+    let popup = other_account_items(popup, &context.app, cx);
+    let popup = org_items(popup, &context.app, cx)
         .submenu_with_icon(
             Some(status_icon(context.summary.presence)),
             row_label,
@@ -290,10 +323,175 @@ fn status_menu(
                     message_app.update(cx, |state, cx| state.request_status_message(cx));
                 }),
         )
+        .separator()
+        .item(new_window_item(&context.app, window, cx));
+    let window_height = f32::from(window.viewport_size().height);
+    popup
+        .item(add_account_item(&context.app))
+        .max_h(px(window_height - TITLE_AND_MARGIN))
+        .scrollable(true)
+}
+
+/// The other accounts of this device, right under the current one, on darker bands as in Teams.
+/// Picking one shows it in this window; this account keeps running behind it for its messages
+/// and calls.
+fn other_account_items(popup: PopupMenu, app: &Entity<AppState>, cx: &App) -> PopupMenu {
+    app.read(cx)
+        .other_accounts()
+        .into_iter()
+        .fold(popup, |popup, known| {
+            let app = app.clone();
+            let label = format!("{}, {}", known.profile.name, known.profile.email);
+            let unread = app.read(cx).account_unread_count(&known.account);
+            popup.item(
+                PopupMenuItem::element(move |_, _| account_card(&known.profile, unread))
+                    .aria_label(label)
+                    .on_click(move |_, _, cx| open_account(&app, Some(known.account.clone()), cx)),
+            )
+        })
+}
+
+fn add_account_item(app: &Entity<AppState>) -> PopupMenuItem {
+    let app = app.clone();
+    PopupMenuItem::element(|_, _| add_account_row())
+        .aria_label(tr("status_menu.add_account"))
+        .on_click(move |_, _, cx| open_account(&app, None, cx))
+}
+
+/// A row that darkens the menu up to its edges. The shade lets the highlight of the row under
+/// it through. The last band also covers the padding under the rows.
+fn band(shade: f32, last: bool, picture: impl IntoElement, text: Div) -> Div {
+    let below = if last { LIST_PADDING } else { BAND_OVERLAP };
+    let row = h_flex()
+        .flex_none()
+        .w(px(BAND_LEFT + CONTENT_WIDTH + BAND_RIGHT))
+        .ml(px(-(ICON_COLUMN + 4. + BAND_LEFT)))
+        .mr(px(-BAND_RIGHT))
+        .mt(px(-BAND_OVERLAP))
+        .mb(px(-below))
+        .pl(px(BAND_LEFT))
+        .pr(px(BAND_RIGHT))
+        .pt(px(8. + BAND_OVERLAP))
+        .pb(px(8. + below))
+        .when(last, |row| row.rounded_b(px(MENU_RADIUS)))
+        .gap(px(ACCOUNT_GAP))
+        .items_center()
+        .bg(theme::background().opacity(shade))
+        .child(picture)
+        .child(text.flex_1().min_w_0());
+    // In a flex row, because a block would drop the negative margins.
+    div().flex().child(row)
+}
+
+fn round_icon(name: IconName, size: f32) -> AnyElement {
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(theme::text().opacity(0.12))
+        .child(icon(name, (size * 0.5).round(), theme::text_soft()))
+        .into_any_element()
+}
+
+fn account_card(profile: &app_base::accounts::Profile, unread: usize) -> Div {
+    let presence = PresenceKind::from_name(&profile.presence).unwrap_or(PresenceKind::Offline);
+    let picture = with_presence(
+        round_icon(IconName::User, HEADER_AVATAR_SIZE),
+        Presence::Live(presence),
+        HEADER_AVATAR_SIZE,
+        theme::surface(),
+    );
+    let line = |text: &str| div().w_full().truncate().child(text.to_owned());
+    let text = v_flex()
+        .child(
+            line(&profile.name)
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::text()),
+        )
+        .child(
+            line(&profile.email)
+                .text_size(px(12.))
+                .text_color(theme::text_muted()),
+        );
+    let content = h_flex()
+        .gap(px(8.))
+        .items_center()
+        .child(text.flex_1().min_w_0())
+        .when(unread > 0, |row| {
+            row.child(count_badge(unread.min(u32::MAX as usize) as u32, false))
+        });
+    band(0.4, false, picture, content).debug_selector(|| OTHER_ACCOUNT_TAG.into())
+}
+
+fn add_account_row() -> Div {
+    // The icon is centered under the pictures above it.
+    let inset = (HEADER_AVATAR_SIZE - ADD_ACCOUNT_CIRCLE) / 2.;
+    let picture = div()
+        .px(px(inset))
+        .child(round_icon(IconName::UserPlus, ADD_ACCOUNT_CIRCLE));
+    let text = div()
+        .truncate()
+        .text_size(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::text())
+        .child(tr("status_menu.add_account"));
+    band(0.65, true, picture, text)
+}
+
+fn open_account(app: &Entity<AppState>, account: Option<store::account::Account>, cx: &mut App) {
+    app.update(cx, |state, cx| {
+        state.open_account(account, OpenIn::ThisWindow, cx)
+    });
+}
+
+/// One more window, on this account or on another one.
+fn new_window_item(
+    app: &Entity<AppState>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenuItem {
+    let state = app.read(cx);
+    let others = state.other_accounts();
+    let own = state.own_email.clone();
+    let label = tr("status_menu.new_window");
+    let same_app = app.clone();
+    let open_same = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+        same_app.update(cx, |state, cx| state.open_another_window(cx));
+    };
+    if others.is_empty() {
+        return PopupMenuItem::new(label)
+            .icon(menu_icon(IconName::AppWindow))
+            .on_click(open_same);
+    }
+    let app = app.clone();
+    let submenu = PopupMenu::build(window, cx, move |menu, _, _| {
+        let own = if own.is_empty() {
+            tr("status_menu.this_account")
+        } else {
+            own
+        };
+        let menu = menu.item(PopupMenuItem::new(own).on_click(open_same));
+        others.into_iter().fold(menu, |menu, known| {
+            let app = app.clone();
+            menu.item(
+                PopupMenuItem::new(known.profile.email.clone()).on_click(move |_, _, cx| {
+                    let account = Some(known.account.clone());
+                    app.update(cx, |state, cx| {
+                        state.open_account(account, OpenIn::NewWindow, cx)
+                    });
+                }),
+            )
+        })
+    });
+    PopupMenuItem::submenu(label, submenu).icon(menu_icon(IconName::AppWindow))
 }
 
 /// One row per organization of the account, the open one checked and the others with their
-/// count of chats with new messages; picking another org restarts on it.
+/// count of chats with new messages; picking another org shows it in this window.
 fn org_items(popup: PopupMenu, app: &Entity<AppState>, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let state = app.read(cx);
     let rows: Vec<_> = state
@@ -318,28 +516,31 @@ fn org_items(popup: PopupMenu, app: &Entity<AppState>, cx: &mut Context<PopupMen
         return popup;
     }
     rows.into_iter()
-        .fold(popup, |popup, (org, label, active, unread, sign_in)| {
-            let app = app.clone();
-            popup.item(
-                PopupMenuItem::element(move |_, _| {
-                    h_flex()
-                        .w_full()
-                        .gap(px(8.))
-                        .items_center()
-                        .child(div().min_w_0().truncate().child(label.clone()))
-                        // Teams puts the sign right after the name.
-                        .when(sign_in, |row| row.child(sign_in_sign("org-sign-in")))
-                        .child(div().flex_1())
-                        .when(unread > 0, |row| {
-                            row.child(count_badge(unread.min(u32::MAX as usize) as u32, false))
-                        })
-                })
-                .checked(active)
-                .on_click(move |_, _, cx| {
-                    app.update(cx, |state, cx| state.switch_org(&org, None, cx));
-                }),
-            )
-        })
+        .fold(
+            popup.separator(),
+            |popup, (org, label, active, unread, sign_in)| {
+                let app = app.clone();
+                popup.item(
+                    PopupMenuItem::element(move |_, _| {
+                        h_flex()
+                            .w_full()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(div().min_w_0().truncate().child(label.clone()))
+                            // Teams puts the sign right after the name.
+                            .when(sign_in, |row| row.child(sign_in_sign("org-sign-in")))
+                            .child(div().flex_1())
+                            .when(unread > 0, |row| {
+                                row.child(count_badge(unread.min(u32::MAX as usize) as u32, false))
+                            })
+                    })
+                    .checked(active)
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |state, cx| state.switch_org(&org, None, cx));
+                    }),
+                )
+            },
+        )
         .separator()
 }
 
@@ -432,6 +633,9 @@ fn settings_more_menu(
     let ring_app = app.clone();
     let switch_account_app = app.clone();
     let demo = app.read(cx).mode.demo;
+    // Once signed in, the account menu has the accounts. Without that menu, e.g. after a refused
+    // account, this is the only way to another one.
+    let signed_in = app.read(cx).directory.me.is_some();
     let popup = popup
         .min_w(px(MENU_WIDTH))
         .item(
@@ -483,10 +687,19 @@ fn settings_more_menu(
         }));
     // Clears the persisted account context and relaunches onto the email prompt (ADR 0031).
     // Hidden in demo mode: the relaunch drops argv and would exit the demo without --demo.
-    let popup = if demo {
+    let popup = if demo || signed_in {
         popup
     } else {
-        popup.separator().item(
+        let others = app.read(cx).other_accounts();
+        let popup = others.into_iter().fold(popup.separator(), |popup, known| {
+            let app = app.clone();
+            popup.item(
+                PopupMenuItem::new(known.profile.email.clone())
+                    .icon(menu_icon(IconName::User))
+                    .on_click(move |_, _, cx| open_account(&app, Some(known.account.clone()), cx)),
+            )
+        });
+        popup.item(
             PopupMenuItem::new(tr("status_menu.switch_account"))
                 .icon(menu_icon(IconName::LogOut).text_color(theme::red_soft()))
                 .on_click(move |_, _, cx| {

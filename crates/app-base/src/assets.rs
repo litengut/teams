@@ -8,7 +8,7 @@ macro_rules! symbols {
     };
 }
 
-const SYMBOLS: [(&str, &[u8]); 209] = symbols![
+const SYMBOLS: [(&str, &[u8]); 212] = symbols![
     "account_circle",
     "add",
     "alarm",
@@ -24,6 +24,8 @@ const SYMBOLS: [(&str, &[u8]); 209] = symbols![
     "attach_money",
     "auto_fix_high",
     "back_hand",
+    "backpack",
+    "backpack_fill",
     "backspace",
     "bar_chart",
     "block",
@@ -142,6 +144,7 @@ const SYMBOLS: [(&str, &[u8]); 209] = symbols![
     "notifications_active",
     "notifications_fill",
     "notifications_off",
+    "onenote",
     "open_in_full",
     "open_in_new",
     "palette",
@@ -220,7 +223,7 @@ const SYMBOLS: [(&str, &[u8]); 209] = symbols![
     "zoom_out",
 ];
 
-const LUCIDE_AS_MATERIAL: [(&str, &str); 159] = [
+const LUCIDE_AS_MATERIAL: [(&str, &str); 160] = [
     ("icons/alarm-clock.svg", "symbols/alarm.svg"),
     ("icons/app-window.svg", "symbols/web_asset.svg"),
     ("icons/arrow-down.svg", "symbols/arrow_downward.svg"),
@@ -228,6 +231,7 @@ const LUCIDE_AS_MATERIAL: [(&str, &str); 159] = [
     ("icons/arrow-right.svg", "symbols/arrow_forward.svg"),
     ("icons/arrow-up.svg", "symbols/arrow_upward.svg"),
     ("icons/asterisk.svg", "symbols/asterisk.svg"),
+    ("icons/backpack.svg", "symbols/backpack.svg"),
     ("icons/ban.svg", "symbols/block.svg"),
     ("icons/bell.svg", "symbols/notifications.svg"),
     ("icons/bell-off.svg", "symbols/notifications_off.svg"),
@@ -434,10 +438,16 @@ fn at_lucide_size(svg: &[u8]) -> Vec<u8> {
 
 pub const FILLED_PREFIX: &str = "filled/";
 
+mod file_icons;
+pub use file_icons::file_icon_path;
+
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(name) = path.strip_prefix("material-files/") {
+            return Ok(file_icons::svg(name).map(Cow::Borrowed));
+        }
         if let Some(stem) = path.strip_prefix(FILLED_PREFIX)
             && let Some((_, material)) = LUCIDE_AS_MATERIAL
                 .iter()

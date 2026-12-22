@@ -15,6 +15,8 @@ pub struct MainWindow {
     handle: Option<AnyWindowHandle>,
     open: Opener,
     hiding: bool,
+    /// Closed for good while other windows were open: the app quits with the last of them.
+    left_others: bool,
 }
 
 impl Global for MainWindow {}
@@ -29,6 +31,7 @@ pub fn install(
         handle: None,
         open: open.clone(),
         hiding: false,
+        left_others: false,
     });
     let handle = open(cx);
     cx.global_mut::<MainWindow>().handle = handle;
@@ -70,7 +73,7 @@ pub fn hide(cx: &mut App) {
             .update(cx, |_, window, _| window.remove_window())
             .is_err()
         {
-            note_closed(handle.window_id(), cx);
+            note_closed(handle.window_id(), false, false, cx);
         }
     });
 }
@@ -93,6 +96,10 @@ pub fn show_for_launch(activation_token: Option<String>, cx: &mut App) {
                 })
                 .is_ok()
         {
+            // A hidden app stays hidden when only its window is raised, e.g. after the account
+            // menu of another account asked for this one.
+            #[cfg(target_os = "macos")]
+            cx.activate(true);
             return;
         }
         let Some(open) = cx.try_global::<MainWindow>().map(|main| main.open.clone()) else {
@@ -109,6 +116,7 @@ pub fn show_for_launch(activation_token: Option<String>, cx: &mut App) {
         if let Some(main) = main_mut(cx) {
             main.handle = handle;
             main.hiding = false;
+            main.left_others = false;
         }
         if let Some(handle) = handle {
             handle
@@ -119,21 +127,32 @@ pub fn show_for_launch(activation_token: Option<String>, cx: &mut App) {
     });
 }
 
-/// Call from `on_window_closed`. Returns true when the app should quit: the main
-/// window closed and it was not closed into the tray.
-pub fn note_closed(window_id: WindowId, cx: &mut App) -> bool {
+/// Call from `on_window_closed`. Returns true when the app should quit: the main window closed
+/// and not into the tray, and no window on an account beside it is left. `extra` is whether the
+/// closed window was one of those, `more` whether others are open.
+pub fn note_closed(window_id: WindowId, extra: bool, more: bool, cx: &mut App) -> bool {
     let Some(main) = main_mut(cx) else {
         return false;
     };
+    if extra {
+        return main.left_others && !more;
+    }
     if main.handle.map(|handle| handle.window_id()) != Some(window_id) {
         return false;
     }
     main.handle = None;
-    !std::mem::take(&mut main.hiding)
+    let quits = !std::mem::take(&mut main.hiding);
+    main.left_others = quits && more;
+    quits && !more
 }
 
-/// Whether the main window is currently closed into the tray.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Whether the app quits with the last window beside the main one.
+pub fn quits_with_last_window(cx: &App) -> bool {
+    cx.try_global::<MainWindow>()
+        .is_some_and(|main| main.left_others)
+}
+
+/// Whether the main window is currently closed: into the tray, or with other windows left open.
 pub fn is_hidden(cx: &App) -> bool {
     cx.try_global::<MainWindow>()
         .is_some_and(|main| main.handle.is_none())

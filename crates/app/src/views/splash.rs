@@ -141,6 +141,7 @@ fn browser_phase(facts: &StartupFacts) -> Option<Phase> {
 pub struct Splash {
     started: Instant,
     hidden_at: Option<Instant>,
+    skipped: bool,
     pub recheck_scheduled: bool,
 }
 
@@ -149,6 +150,7 @@ impl Default for Splash {
         Splash {
             started: Instant::now(),
             hidden_at: None,
+            skipped: false,
             recheck_scheduled: false,
         }
     }
@@ -167,10 +169,18 @@ impl Splash {
         self.hidden_at.get_or_insert_with(Instant::now);
     }
 
+    /// Content is there already: no splash, and nothing that rises in after it.
+    pub fn skip(&mut self) {
+        if self.is_up() {
+            self.hide();
+            self.skipped = true;
+        }
+    }
+
     pub fn content_rising(&self) -> Option<Duration> {
         self.hidden_at
             .map(|hidden_at| hidden_at.elapsed())
-            .filter(|since| *since < CONTENT_RISE)
+            .filter(|since| !self.skipped && *since < CONTENT_RISE)
     }
 
     pub fn render(
@@ -181,7 +191,7 @@ impl Splash {
         cx: &App,
     ) -> Option<AnyElement> {
         let fading = self.hidden_at.map(|hidden_at| hidden_at.elapsed());
-        if fading.is_some_and(|since| since >= FADE_OUT) {
+        if self.skipped || fading.is_some_and(|since| since >= FADE_OUT) {
             return None;
         }
         let still = cx.reduce_motion();

@@ -448,6 +448,7 @@ app_menu:
   hide: "Skryť %{app}"
   hide_others: Skryť ostatné
   show_main_window: Zobraziť hlavné okno
+  new_window: "Nové okno"
   show_all: Zobraziť všetko
   quit: "Ukončiť %{app}"
   undo: Späť
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: Zobraziť účet
   sign_out: "Odhlásiť sa"
   switch_account: Prepnúť účet
+  add_account: "Pridať ďalší účet"
+  new_window: "Nové okno"
+  this_account: "Tento účet"
   set_status_message: Nastaviť stavovú správu
   resume_notifications: Obnoviť upozornenia
   chat_list: Zoznam chatov
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "Aktualizácia zlyhala: %{message}"
 post_card:
   announcement: "Oznámenie"
-  post: "Príspevok"
   post_in_channel: "Pridať príspevok do kanála"
 profile_card:
   audio_call_with: "Začať hlasový hovor s používateľom %{name}"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "devtools: %{error}"
     parse: "neočakávaná odpoveď: %{error}"
     launch: "spustenie zlyhalo: %{error}"
+
+assignments:
+  instructions: "Pokyny"
+  points: "Body"
+  no_points: "Bez bodov"
+  my_work: "Moja práca"
+  attach: "Priložiť"
+  missing: "Neodovzdané"
+  submitted: "Odovzdané"
+  turn_in: "Odovzdať"
+  turn_in_late: "Odovzdať po termíne"
+  turn_in_failed: "Prácu sa nepodarilo odovzdať. Skúste to znova."
+  title: "Úlohy"
+  loading: "Načítavajú sa úlohy ..."
+  failed: "Úlohy sa nepodarilo načítať."
+  not_granted: "Rusty Teams na to nemá povolenie. Otvorte to v Teams."
+  due: "Termín: %{date} o %{time}"
+  open: "Otvoriť v Teams"
+  tab:
+    upcoming: "Nadchádzajúce"
+    ready_to_grade: "Pripravené na hodnotenie"
+    past_due: "Po termíne"
+    returned: "Vrátené"
+    drafts: "Koncepty"
+    completed: "Dokončené"
+  empty:
+    upcoming: "Momentálne žiadne nadchádzajúce úlohy."
+    ready_to_grade: "Momentálne žiadne úlohy na hodnotenie."
+    past_due: "Momentálne žiadne úlohy po termíne."
+    returned: "Momentálne žiadne vrátené úlohy."
+    drafts: "Momentálne žiadne koncepty."
+    completed: "Momentálne žiadne dokončené úlohy."
+    hint: "Ďalšie výsledky nájdete v tíme jednotlivej triedy."

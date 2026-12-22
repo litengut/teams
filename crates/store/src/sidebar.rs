@@ -310,6 +310,21 @@ impl Store {
 }
 
 impl Store {
+    /// Teams with a channel tab of this app, such as the classes that carry Assignments.
+    pub fn teams_with_tab(&self, definition_id: &str) -> Result<Vec<String>> {
+        let connection = self.read()?;
+        let teams = connection
+            .prepare_cached(
+                "SELECT DISTINCT channels.team_id FROM channel_tabs
+                 JOIN channels ON channels.id = channel_tabs.channel_id
+                 WHERE channel_tabs.definition_id = ?1 COLLATE NOCASE
+                 ORDER BY channels.team_id",
+            )?
+            .query_map(params![definition_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(teams)
+    }
+
     pub fn channel_tabs(&self, channel_id: &str) -> Result<Vec<ChannelTabRecord>> {
         let connection = self.read()?;
         let tabs = connection

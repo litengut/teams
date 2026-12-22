@@ -17,7 +17,7 @@ use teams_core::{
     SavedMessage, TaskDialog, TaskDialogKind, Translation, TranslationBehavior, TranslationStatus,
 };
 
-use crate::app_state::{AppState, Selection};
+use crate::app_state::{AppEvent, AppState, Selection};
 use crate::card_actions::{CardAnswer, CardTask};
 use crate::data::{AvatarState, FolderInfo, FolderKind, Person, PresenceKind};
 use crate::message_actions::ForwardSource;
@@ -1214,6 +1214,72 @@ pub const CUSTOM_REACTIONS: [&str; 3] = [
     "team-party;demo-party",
     "team-wave;demo-wave",
 ];
+
+const DEMO_CLIENT_ACCOUNT: &str = "demo-client";
+const DEMO_CLIENT_NAME: &str = "Alex Weber";
+const DEMO_CLIENT_EMAIL: &str = "alex.weber@school.example";
+const DEMO_CLIENT_ORG: &str = "00000000-0000-4000-8000-00000000c11e";
+
+/// The demo's two accounts besides `current`. The demo never lists the real ones.
+pub fn other_accounts(current: &store::account::Account) -> Vec<app_base::accounts::KnownAccount> {
+    let known = |account, name: &str, email: &str| app_base::accounts::KnownAccount {
+        account,
+        profile: app_base::accounts::Profile {
+            name: name.to_owned(),
+            email: email.to_owned(),
+            presence: crate::data::PresenceKind::Available.name(),
+        },
+    };
+    if *current == client_account() {
+        vec![known(
+            store::account::Account::default(),
+            DEMO_USER_NAME,
+            DEMO_USER_EMAIL,
+        )]
+    } else {
+        vec![known(client_account(), DEMO_CLIENT_NAME, DEMO_CLIENT_EMAIL)]
+    }
+}
+
+fn client_account() -> store::account::Account {
+    store::account::Account::named(DEMO_CLIENT_ACCOUNT).expect("valid name")
+}
+
+fn client_org() -> app_base::orgs::Org {
+    app_base::orgs::Org {
+        id: DEMO_CLIENT_ORG.to_owned(),
+        name: "Lakeside School".to_owned(),
+        guest: false,
+    }
+}
+
+/// The chats of a demo account.
+pub fn seed_account(store: &Store, account: &store::account::Account) {
+    if *account == client_account() {
+        seed_guest(store, &client_org());
+    } else {
+        seed(store);
+    }
+}
+
+/// Fills the demo account of `state`.
+pub fn start_account_session(state: &Entity<AppState>, cx: &mut App) {
+    if state.read(cx).account != client_account() {
+        start_session(state, cx);
+        return;
+    }
+    state.update(cx, |state, _| {
+        state.orgs.replace_list(vec![client_org()]);
+    });
+    start_guest_session(state, cx);
+    state.update(cx, |state, cx| {
+        state.own_email = DEMO_CLIENT_EMAIL.to_owned();
+        if let Some(me) = &mut state.directory.me {
+            me.display_name = DEMO_CLIENT_NAME.to_owned();
+        }
+        cx.emit(AppEvent::Status);
+    });
+}
 
 pub fn seed_directory(state: &mut AppState) {
     state.own_status = crate::own_status::demo_status();
@@ -2495,6 +2561,15 @@ fn demo_channel_tabs(channel_id: &str) -> Vec<ChannelTabRecord> {
         ),
     ];
     if channel_id == DEMO_EXTRA_TABS_CHANNEL {
+        tabs.insert(
+            0,
+            demo_tab(
+                channel_id,
+                "Assignments",
+                teams_core::ASSIGNMENTS_APP_ID,
+                None,
+            ),
+        );
         tabs.extend(DEMO_EXTRA_TABS.iter().map(|name| {
             demo_tab(
                 channel_id,
@@ -3463,4 +3538,72 @@ mod tests {
         assert!(chats.iter().any(|chat| chat.title.len() > 40));
         assert!(chats.iter().filter(|chat| chat.unread).count() >= 3);
     }
+}
+
+/// The class behind the demo's Assignments tab: the team of its Incidents channel.
+pub const DEMO_CLASS_ID: &str = "demo-team-1";
+
+/// Class work for the Assignments page and tab, seen by the teacher: one in each tab.
+pub fn demo_assignments(tab: teams_core::WorkTab) -> Vec<teams_core::Assignment> {
+    use teams_core::WorkTab;
+    let (name, text, due_in_days) = match tab {
+        WorkTab::Upcoming => (
+            "Water quality report",
+            "Compare the samples and explain your results.",
+            6,
+        ),
+        WorkTab::ReadyToGrade => (
+            "Field journal",
+            "Describe two changes you observed at the pond this week.",
+            1,
+        ),
+        WorkTab::PastDue => (
+            "Lab safety quiz",
+            "Answer all ten questions before the first lab.",
+            -2,
+        ),
+        WorkTab::Returned | WorkTab::Completed => (
+            "Microscope sketch",
+            "Draw and label one cell you looked at.",
+            -5,
+        ),
+        WorkTab::Drafts => (
+            "Ecosystem poster",
+            "Make a poster of one food chain from the pond.",
+            14,
+        ),
+    };
+    vec![teams_core::Assignment {
+        id: None,
+        class_id: Some(DEMO_CLASS_ID.to_owned()),
+        display_name: Some(name.to_owned()),
+        due_date_time: Some(Utc::now() + Duration::days(due_in_days)),
+        instructions: Some(teams_core::Instructions {
+            content_type: Some("text".to_owned()),
+            content: Some(text.to_owned()),
+        }),
+        // Grading happens in Teams, so that work links there.
+        web_url: (tab == WorkTab::ReadyToGrade).then(|| {
+            format!(
+                "https://teams.microsoft.com/l/entity/{}/classroom",
+                teams_core::ASSIGNMENTS_APP_ID
+            )
+        }),
+    }]
+}
+
+pub fn demo_assignment_detail(item: teams_core::Assignment) -> teams_core::AssignmentDetail {
+    let mut detail: teams_core::AssignmentDetail = serde_json::from_value(serde_json::json!({
+        "allowLateSubmissions":true, "grading":{"maxPoints":20}
+    }))
+    .unwrap();
+    detail.item = item;
+    detail.submission = Some(
+        serde_json::from_value(serde_json::json!({
+            "id":"demo-work","recipient":{"userId":DEMO_USER_ID},"status":"working",
+            "resources":[{"resource":{"displayName":"Field notes.docx"}}]
+        }))
+        .unwrap(),
+    );
+    detail
 }

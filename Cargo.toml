@@ -66,6 +66,65 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Layout and painting run on every scrolled frame. Unoptimized they take longer than a frame,
+# so a debug build stutters. Only these are optimized, which keeps clean builds fast.
+[profile.dev.package.gpui-base]
+opt-level = 3
+
+[profile.dev.package.gpui-component]
+opt-level = 3
+
+[profile.dev.package.gpui-pre]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-apple]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-collections]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-linux]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-macos]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-refineable]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-scheduler]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-shared-string]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-sum-tree]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-util]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-wgpu]
+opt-level = 3
+
+[profile.dev.package.gpui-pre-windows]
+opt-level = 3
+
+[profile.dev.package.hashbrown]
+opt-level = 3
+
+[profile.dev.package.rustc-hash]
+opt-level = 3
+
+[profile.dev.package.slotmap]
+opt-level = 3
+
+[profile.dev.package.smallvec]
+opt-level = 3
+
+[profile.dev.package.taffy]
+opt-level = 3
+
 [profile.release]
 incremental = true
 codegen-units = 256

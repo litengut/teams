@@ -59,6 +59,7 @@ use super::channel_tabs::ChannelPane;
 use super::composer::{Composer, ComposerEvent, Outgoing};
 use super::find_panel::{FIND_PANEL_WIDTH, FindPanel};
 use super::group_name::GroupNameSlot;
+use super::leaving::Leaving;
 use super::message_actions::{Action, DelegateEntry, MessageMenu};
 use super::message_context_menu::OpenContextMenu;
 use super::message_row::{
@@ -83,14 +84,16 @@ use crate::card_state::CardScope;
 use crate::channel_files::DownloadSource;
 use crate::chat_settings_actions::ChannelPostOrder;
 use crate::demo_library::DemoLibrary;
-use crate::downloads::{self, ClickAction, DownloadKey, Downloads, PartFile, RevealTarget};
+use crate::downloads::{
+    self, ClickAction, DownloadKey, DownloadState, Downloads, PartFile, RevealTarget,
+};
 use crate::emoji;
 use crate::i18n::{tr, tr_with};
 use crate::image_view_gallery::{
     GalleryItem, PictureFile, ViewerRequest, collect_gallery, position_of, video_clip_request,
     viewer_time_label,
 };
-use crate::notice::short_error;
+use crate::notice::{NoticeAction, short_error};
 use crate::read_state::ReadTrigger;
 use crate::rows::{
     Delivery, LocalImage, MessageRow, PendingReactions, Row, RowContext, StartInfo, flat_rows,
@@ -321,6 +324,7 @@ pub struct ConversationView {
     typing_offset: Cell<f32>,
     typing_measure: Rc<TypingMeasure>,
     typing_pulse: Entity<TypingPulse>,
+    leaving: Option<Leaving>,
     header_width: Rc<Cell<f32>>,
     toolbar_pinned: Option<String>,
     toolbar_suppressed: Option<String>,
@@ -355,6 +359,7 @@ pub struct ConversationView {
     pane: ChannelPane,
     recap: recap::RecapState,
     recap_search: Entity<InputState>,
+    assignments: Entity<crate::views::assignments::AssignmentsPanel>,
     channel_tabs: Vec<ChannelTabRecord>,
     tab_links: HashMap<String, String>,
     focus_handle: FocusHandle,
@@ -550,7 +555,11 @@ async fn save_file(
         DownloadSource::Library(file) => engine.download_library_file(file, write, progress).await,
     }
     .map_err(|error| short_error(&error))?;
-    part.finish().map_err(|error| short_error(&error))
+    let path = part.finish().map_err(|error| short_error(&error))?;
+    if downloads::opens_in_default_app(&path) {
+        downloads::mark_from_internet(&path);
+    }
+    Ok(path)
 }
 
 impl ConversationView {
@@ -592,9 +601,9 @@ impl ConversationView {
         }
     }
 
-    /// Opens a picture in the image viewer (in the browser before the app is connected) and a file of
-    /// kind `Other` in the text viewer; false for any other file. `message_key` is the key its download is tracked under, for the viewer's
-    /// Download button.
+    /// Opens a picture in the image viewer (in the browser before the app is connected), a PDF or
+    /// Office document in the system's default app and a file of kind `Other` in the text viewer;
+    /// false for any other file. `message_key` is the key its download is tracked under.
     pub(super) fn preview_file(
         &mut self,
         card: FileCard,
@@ -603,7 +612,14 @@ impl ConversationView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if card.open_url.is_empty() || !matches!(card.kind, FileKind::Image | FileKind::Other) {
+        if card.open_url.is_empty() {
+            return false;
+        }
+        if card.kind.is_document() && downloads::opens_in_default_app(Path::new(&card.name)) {
+            self.open_document(card, source, message_key, cx);
+            return true;
+        }
+        if !matches!(card.kind, FileKind::Image | FileKind::Other) {
             return false;
         }
         let state = self.app.read(cx);
@@ -830,31 +846,106 @@ impl ConversationView {
                     RevealTarget::Folder(folder) => cx.open_with_system(&folder),
                 }
             }
-            ClickAction::Start => {
-                let (demo, ask) = {
-                    let state = self.app.read(cx);
-                    (state.mode.demo, downloads::load_ask_where(&state.store))
-                };
-                let directory = if demo {
-                    downloads::demo_directory()
-                } else {
-                    downloads::downloads_directory()
-                };
-                let name = downloads::free_name(&directory, &card.name);
-                if !ask {
-                    self.start_download(key, card, source, directory.join(name), cx);
-                    return;
-                }
-                let receiver = cx.prompt_for_new_path(&directory, Some(&name));
-                cx.spawn(async move |this, cx| {
-                    if let Ok(Ok(Some(target))) = receiver.await {
-                        this.update(cx, |this, cx| {
-                            this.start_download(key, card, source, target, cx)
-                        })
-                        .ok();
+            ClickAction::Start => self.pick_target_and_download(key, card, source, false, cx),
+        }
+    }
+
+    /// Opens the copy this view already saved, else downloads one first. Edits stay in that copy.
+    fn open_document(
+        &mut self,
+        card: FileCard,
+        source: DownloadSource,
+        message_key: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let conversation_id = self.conversation_id().unwrap_or_default();
+        let key = DownloadKey::new(&conversation_id, message_key, &card.open_url);
+        match self.downloads.state(&key) {
+            Some(DownloadState::Saving(_)) => self.downloads.open_when_done(&key),
+            Some(DownloadState::Saved(path)) if path.exists() => {
+                let path = path.clone();
+                self.open_saved_document(&path, cx);
+            }
+            _ => self.pick_target_and_download(key, card, source, true, cx),
+        }
+    }
+
+    fn open_saved_document(&self, path: &Path, cx: &mut Context<Self>) {
+        if self.app.read(cx).mode.demo {
+            // Demo files hold placeholder text that no document app can read.
+            return;
+        }
+        // The save dialog lets the user pick another extension.
+        if downloads::opens_in_default_app(path) {
+            cx.open_with_system(path);
+        } else {
+            downloads::reveal_in_file_manager(path);
+        }
+    }
+
+    fn pick_target_and_download(
+        &mut self,
+        key: DownloadKey,
+        card: FileCard,
+        source: DownloadSource,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (demo, ask) = {
+            let state = self.app.read(cx);
+            (state.mode.demo, downloads::load_ask_where(&state.store))
+        };
+        let directory = if demo {
+            downloads::demo_directory()
+        } else {
+            downloads::downloads_directory()
+        };
+        let name = downloads::free_name(&directory, &card.name);
+        if !ask {
+            if open {
+                self.downloads.open_when_done(&key);
+            }
+            self.start_download(key, card, source, directory.join(name), cx);
+            return;
+        }
+        let receiver = cx.prompt_for_new_path(&directory, Some(&name));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(target))) = receiver.await {
+                this.update(cx, |this, cx| {
+                    if open {
+                        this.downloads.open_when_done(&key);
                     }
+                    this.start_download(key, card, source, target, cx)
                 })
-                .detach();
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn finish_download(
+        &mut self,
+        key: &DownloadKey,
+        outcome: Result<PathBuf, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.downloads.finish(key, outcome.clone());
+        cx.notify();
+        if !self.downloads.take_open(key) {
+            return;
+        }
+        match outcome {
+            Ok(path) => self.open_saved_document(&path, cx),
+            Err(detail) => {
+                // The app may not be allowed to download it while the browser can still show it.
+                let url = key.open_url.clone();
+                let browser =
+                    NoticeAction::new(&tr("text_viewer.open_in_browser"), move |_, cx| {
+                        app_base::open_link::open_url(cx, &url)
+                    });
+                let text = tr_with("text_viewer.failed", &[("detail", detail.as_str())]);
+                self.app
+                    .update(cx, |state, cx| state.raise_notice(text, Some(browser), cx));
             }
         }
     }
@@ -890,8 +981,7 @@ impl ConversationView {
                 let outcome =
                     downloads::write_demo_file(&target).map_err(|error| short_error(&error));
                 this.update(cx, |this, cx| {
-                    this.downloads.finish(&key, outcome);
-                    cx.notify();
+                    this.finish_download(&key, outcome, cx);
                 })
                 .ok();
             })
@@ -899,8 +989,7 @@ impl ConversationView {
             return;
         }
         let Some(engine) = engine else {
-            self.downloads
-                .finish(&key, Err(tr("conversation.notice.not_connected")));
+            self.finish_download(&key, Err(tr("conversation.notice.not_connected")), cx);
             return;
         };
         drop(runtime::spawn(async move {
@@ -914,7 +1003,7 @@ impl ConversationView {
                         DownloadEvent::Progress(percent) => {
                             this.downloads.set_progress(&key, percent)
                         }
-                        DownloadEvent::Finished(outcome) => this.downloads.finish(&key, outcome),
+                        DownloadEvent::Finished(outcome) => this.finish_download(&key, outcome, cx),
                     }
                     cx.notify();
                 });
@@ -1005,6 +1094,10 @@ impl ConversationView {
             }
         });
         let last_channel_post_order = app.read(cx).channel_post_order;
+        let assignments = cx.new({
+            let app = app.clone();
+            |cx| crate::views::assignments::AssignmentsPanel::new(app, false, cx)
+        });
         let mut view = ConversationView {
             app,
             pinned: pinned.is_some(),
@@ -1047,6 +1140,7 @@ impl ConversationView {
             typing_offset: Cell::new(TYPING_BOTTOM_GAP),
             typing_measure,
             typing_pulse,
+            leaving: None,
             header_width: Rc::default(),
             toolbar_pinned: None,
             toolbar_suppressed: None,
@@ -1078,6 +1172,7 @@ impl ConversationView {
             pane: ChannelPane::Posts,
             recap: recap::RecapState::default(),
             recap_search,
+            assignments,
             channel_tabs: Vec::new(),
             tab_links: HashMap::new(),
             focus_handle: cx.focus_handle(),
@@ -1225,6 +1320,8 @@ impl ConversationView {
             | AppEvent::Settings(_)
             | AppEvent::Profile
             | AppEvent::CallHistory
+            | AppEvent::Assignments
+            | AppEvent::SignedIn
             | AppEvent::CustomEmoji
             | AppEvent::Ring
             | AppEvent::Activity
@@ -1237,6 +1334,7 @@ impl ConversationView {
             | AppEvent::OrgMessage(_)
             | AppEvent::Spellcheck
             | AppEvent::Org(_)
+            | AppEvent::Account(_)
             | AppEvent::Call => {}
             AppEvent::Refresh | AppEvent::LiveMeeting => cx.notify(),
             AppEvent::Saved => cx.notify(),
@@ -1918,9 +2016,36 @@ impl ConversationView {
 const GROUP_KIND: &str = "group";
 const HEADER_DIVIDER_HEIGHT: f32 = 20.;
 
+impl ConversationView {
+    pub(super) fn set_leaving(&mut self, leaving: Option<Leaving>, cx: &mut Context<Self>) {
+        self.leaving = leaving;
+        cx.notify();
+    }
+
+    pub(super) fn has_header(&self) -> bool {
+        self.current.is_some() && !self.draft_active && self.pinned_thread.is_none()
+    }
+
+    pub(super) fn shows_composer(&self, cx: &App) -> bool {
+        self.has_header()
+            && !self.in_feed()
+            && !self.recap_active()
+            && !self.shared_active()
+            && self.active_forward_selection(cx).is_none()
+    }
+}
+
 impl Render for ConversationView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let background = theme::surface();
+        // While another account's views fade in under these, what both show stays out of it.
+        let keeps_header = self.leaving.is_some_and(|leaving| leaving.kept.page_header);
+        let keeps_composer =
+            keeps_header && self.leaving.is_some_and(|leaving| leaving.kept.composer);
+        let part_opacity = self
+            .leaving
+            .filter(|_| keeps_header)
+            .map(|leaving| leaving.opacity);
         let mut root = v_flex()
             .when(!self.pinned, |root| {
                 root.debug_selector(|| "shell/islands/main".into())
@@ -1930,7 +2055,10 @@ impl Render for ConversationView {
             .min_w_0()
             .h_full()
             .rounded(px(10.))
-            .bg(background)
+            .when(!keeps_header, |root| root.bg(background))
+            .when_some(self.leaving.filter(|_| !keeps_header), |root, leaving| {
+                root.opacity(leaving.opacity)
+            })
             .overflow_hidden()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &ScrollMessagesPageUp, _, cx| {
@@ -1964,6 +2092,7 @@ impl Render for ConversationView {
         }
         let forward_selection = self.active_forward_selection(cx);
         let floating_free_writing = (!in_feed
+            && !self.assignments_active()
             && !self.recap_active()
             && !self.shared_active()
             && forward_selection.is_none())
@@ -1990,9 +2119,9 @@ impl Render for ConversationView {
             right_press: self.right_press.clone(),
             appearing: self.appear_tracker.entering(Instant::now()),
         };
-        let pin_banner = self
-            .render_pin_banner(cx)
-            .filter(|_| !drafting && !self.shared_active() && !self.recap_active());
+        let pin_banner = self.render_pin_banner(cx).filter(|_| {
+            !drafting && !self.assignments_active() && !self.shared_active() && !self.recap_active()
+        });
         let timeline_top_inset = pin_banner_inset(pin_banner.is_some());
         let comfy = self.app.read(cx).account_chat_settings().message_density
             != teams_core::MessageDensity::Compact;
@@ -2154,7 +2283,11 @@ impl Render for ConversationView {
                     Some(tabs) if self.tabs_below_title(window, cx) => (None, Some(tabs)),
                     tabs => (tabs, None),
                 };
-                root.child(self.render_header(current, inline_tabs, cx))
+                let header = v_flex()
+                    .w_full()
+                    .flex_none()
+                    .when(keeps_header, |header| header.invisible())
+                    .child(self.render_header(current, inline_tabs, cx))
                     .children(tabs_row.map(|tabs| {
                         h_flex()
                             .w_full()
@@ -2163,7 +2296,8 @@ impl Render for ConversationView {
                             .px(px(HEADER_PADDING))
                             .child(tabs)
                     }))
-                    .child(edge_divider(HEADER_DIVIDER))
+                    .child(edge_divider(HEADER_DIVIDER));
+                root.child(header)
             }
             None => root.child(self.draft.clone()),
         };
@@ -2207,6 +2341,8 @@ impl Render for ConversationView {
             let draft = self.draft.read(cx);
             let group_name = draft.group_name(cx);
             draft.render_empty(&self.app.read(cx).directory, &group_name)
+        } else if self.assignments_active() {
+            self.assignments.clone().into_any_element()
         } else if self.shared_active() {
             self.render_shared(cx)
         } else if self.recap_active() {
@@ -2244,6 +2380,9 @@ impl Render for ConversationView {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .when_some(part_opacity, |timeline, opacity| {
+                        timeline.bg(background).opacity(opacity)
+                    })
                     .child(record_bounds(&self.timeline_bounds, timeline_top_inset))
                     .on_scroll_wheel(cx.listener(|this, _, _, cx| {
                         this.close_reaction_details(cx);
@@ -2288,17 +2427,42 @@ impl Render for ConversationView {
                     Some(snapshot) => {
                         column.child(runway(self.render_forward_footer(snapshot, cx), comfy))
                     }
-                    None => column.child(runway(
-                        v_flex()
+                    None => {
+                        let notices = v_flex()
                             .w_full()
                             .children(self.render_absence_notice(cx))
-                            .children(self.render_proposal_card(free_writing_floats, window, cx))
-                            .child(self.composer.clone()),
-                        comfy,
-                    )),
+                            .children(self.render_proposal_card(free_writing_floats, window, cx));
+                        match part_opacity {
+                            None => {
+                                column.child(runway(notices.child(self.composer.clone()), comfy))
+                            }
+                            Some(opacity) => column
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex_none()
+                                        .bg(background)
+                                        .opacity(opacity)
+                                        .child(runway(notices, comfy)),
+                                )
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex_none()
+                                        .map(|slot| match keeps_composer {
+                                            true => slot.invisible(),
+                                            false => slot.bg(background).opacity(opacity),
+                                        })
+                                        .child(runway(self.composer.clone(), comfy)),
+                                ),
+                        }
+                    }
                 },
             )
-            .child(self.render_drop_overlay(cx));
+            // Assignment details handle their own drops. Keep files out of the channel composer.
+            .when(!self.assignments_active(), |root| {
+                root.child(self.render_drop_overlay(cx))
+            });
         let root = root
             .child(
                 h_flex()
@@ -2366,14 +2530,15 @@ pub(crate) fn hosted_conversation(
     conversation: Entity<ConversationView>,
     cx: &App,
 ) -> impl IntoElement {
-    let pulse = conversation.read(cx).typing_pulse.clone();
+    let view = conversation.read(cx);
+    let pulse = view.leaving.is_none().then(|| view.typing_pulse.clone());
     div()
         .relative()
         .flex_1()
         .min_w_0()
         .h_full()
         .child(conversation.cached(StyleRefinement::default().flex_1().min_w_0().h_full()))
-        .child(pulse)
+        .children(pulse)
 }
 
 /// Right under the last row like one more message; once that row scrolls below the view it sticks above the composer.
@@ -2900,7 +3065,9 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn picture_files_open_in_the_image_viewer_and_documents_do_not(cx: &mut TestAppContext) {
+    fn picture_files_open_in_the_image_viewer_and_documents_in_the_default_app(
+        cx: &mut TestAppContext,
+    ) {
         cx.update(gpui_kit::init);
         let store = Arc::new(Store::open_in_memory().unwrap());
         crate::demo::seed(&store);
@@ -2986,12 +3153,21 @@ mod tests {
         assert_eq!(item.author, "Mara Lindqvist");
         assert!(!item.time.is_empty());
 
-        for name in ["plan.docx", "plan.pdf", "clip.mp4"] {
+        for name in ["clip.mp4", "macro.docm"] {
             let (opened, request) = open(cx, name, &record.message_id);
             assert!(!opened && request.is_none(), "{name}");
         }
 
         app.update(cx, |state, _| state.mode.demo = false);
+        for name in ["plan.docx", "plan.pdf"] {
+            let (opened, request) = open(cx, name, &record.message_id);
+            assert!(opened && request.is_none(), "{name}");
+            assert_eq!(cx.opened_url(), None, "{name} stays out of the browser");
+            app.read_with(cx, |state, _| {
+                let notice = state.notice.as_ref().expect("the failed download shows");
+                assert!(notice.action.is_some(), "the browser is offered instead");
+            });
+        }
         let (opened, request) = open(cx, "beach.jpg", &record.message_id);
         assert!(opened && request.is_none());
         assert_eq!(

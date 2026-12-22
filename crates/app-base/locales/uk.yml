@@ -448,6 +448,7 @@ app_menu:
   hide: "Сховати %{app}"
   hide_others: Сховати інші
   show_main_window: Показати головне вікно
+  new_window: "Нове вікно"
   show_all: Показати всі
   quit: "Вийти з %{app}"
   undo: Скасувати
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: Переглянути обліковий запис
   sign_out: "Вийти"
   switch_account: Змінити обліковий запис
+  add_account: "Додати інший обліковий запис"
+  new_window: "Нове вікно"
+  this_account: "Цей обліковий запис"
   set_status_message: Указати опис стану
   resume_notifications: Відновити сповіщення
   chat_list: Список чатів
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "Не вдалося оновити: %{message}"
 post_card:
   announcement: "Оголошення"
-  post: "Допис"
   post_in_channel: "Опублікувати в каналі"
 profile_card:
   audio_call_with: "Почати аудіовиклик із %{name}"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "devtools: %{error}"
     parse: "неочікувана відповідь: %{error}"
     launch: "не вдалося запустити: %{error}"
+
+assignments:
+  instructions: "Інструкції"
+  points: "Бали"
+  no_points: "Без балів"
+  my_work: "Моя робота"
+  attach: "Вкласти"
+  missing: "Не здано"
+  submitted: "Здано"
+  turn_in: "Здати"
+  turn_in_late: "Здати із запізненням"
+  turn_in_failed: "Не вдалося здати роботу. Спробуйте ще раз."
+  title: "Завдання"
+  loading: "Завантаження завдань ..."
+  failed: "Не вдалося завантажити завдання."
+  not_granted: "Rusty Teams не має на це дозволу. Відкрийте в Teams."
+  due: "Термін здачі: %{date} о %{time}"
+  open: "Відкрити в Teams"
+  tab:
+    upcoming: "Майбутні"
+    ready_to_grade: "Готові до оцінювання"
+    past_due: "Прострочені"
+    returned: "Повернуті"
+    drafts: "Чернетки"
+    completed: "Виконані"
+  empty:
+    upcoming: "Наразі немає майбутніх завдань."
+    ready_to_grade: "Наразі немає завдань для оцінювання."
+    past_due: "Наразі немає прострочених завдань."
+    returned: "Наразі немає повернутих завдань."
+    drafts: "Наразі немає чернеток."
+    completed: "Наразі немає виконаних завдань."
+    hint: "Перейдіть до команди окремого класу, щоб побачити більше результатів."

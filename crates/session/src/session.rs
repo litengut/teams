@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -93,8 +93,12 @@ struct TokenSearch {
     ungranted: HashSet<App>,
 }
 
+static NEXT_ACCOUNT_KEY: AtomicU64 = AtomicU64::new(0);
+
 #[derive(Clone)]
 pub struct Session {
+    /// Which connected account this is; its guest tenants share it.
+    account_key: u64,
     pub(crate) transport: Arc<dyn Transport>,
     pub(crate) config: SessionConfig,
     tabs: Arc<HashMap<App, Mutex<Option<TabControl>>>>,
@@ -123,6 +127,7 @@ impl Session {
     ) -> Result<Self> {
         transport.check().await?;
         Ok(Session {
+            account_key: NEXT_ACCOUNT_KEY.fetch_add(1, Ordering::Relaxed),
             native: native_http(&config),
             tenant: None,
             transport,
@@ -166,6 +171,12 @@ impl Session {
             tenant: Some(tenant_id.to_ascii_lowercase().into()),
             ..self.clone()
         }
+    }
+
+    /// Tells apart what is remembered per account and tenant: several accounts run in one
+    /// process, and `None` is the home tenant of each.
+    pub fn cache_key(&self) -> (u64, Option<String>) {
+        (self.account_key, self.tenant().map(str::to_owned))
     }
 
     /// The tenant set with [`Session::in_tenant`]; `None` is the account's home tenant.

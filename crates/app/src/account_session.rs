@@ -43,6 +43,9 @@ pub struct AccountSession {
     #[cfg(windows)]
     task_dialog_host: Option<Arc<webview::WebViewTransport>>,
     events: Option<mpsc::UnboundedReceiver<BackendEvent>>,
+    /// No window shows the account: it signs in without a window of its own, or waits.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub background: bool,
 }
 
 /// The session's backend events on their way into the window's `AppState`.
@@ -136,7 +139,7 @@ impl AccountSession {
             if arguments.demo_personal {
                 crate::demo::seed_personal(&store);
             } else {
-                crate::demo::seed(&store);
+                crate::demo::seed_account(&store, &account);
             }
             store
         } else {
@@ -162,6 +165,8 @@ impl AccountSession {
             presence: presence_link::Unregister::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            background: false,
             #[cfg(windows)]
             task_dialog_host: None,
             events: None,
@@ -200,6 +205,11 @@ impl AccountSession {
                 stale_guest_logins,
                 self.orgs.active_guest().is_some(),
             ));
+            if self.background
+                && let Some(browser) = &self.browser
+            {
+                browser.keep_in_background();
+            }
         }
         #[cfg(windows)]
         let transport = self.transport(arguments, sign_in_title);
@@ -362,7 +372,14 @@ impl SessionEvents {
                 {
                     continue;
                 }
+                let mirrored = state.read_with(cx, |state, _| state.has_mirrors());
+                let copy = (mirrored && event.is_for_mirrors()).then(|| event.clone());
                 state.update(cx, |state, cx| state.apply(event, cx));
+                if let Some(event) = copy {
+                    for mirror in state.read_with(cx, |state, _| state.mirrors.clone()) {
+                        let _ = mirror.update(cx, |state, cx| state.apply(event.clone(), cx));
+                    }
+                }
                 app_base::diagnostics::record_if_slow(&kind, started.elapsed());
             }
         })

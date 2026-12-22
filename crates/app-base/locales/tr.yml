@@ -448,6 +448,7 @@ app_menu:
   hide: "%{app} uygulamasını gizle"
   hide_others: Diğerlerini gizle
   show_main_window: Ana pencereyi göster
+  new_window: "Yeni pencere"
   show_all: Tümünü göster
   quit: "%{app} uygulamasından çık"
   undo: Geri al
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: Hesabı görüntüle
   sign_out: Oturumu kapat
   switch_account: Hesap değiştir
+  add_account: "Başka bir hesap ekle"
+  new_window: "Yeni pencere"
+  this_account: "Bu hesap"
   set_status_message: Durum iletisi ayarla
   resume_notifications: Bildirimleri sürdür
   chat_list: Sohbet listesi
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "Güncelleme başarısız oldu: %{message}"
 post_card:
   announcement: Duyuru
-  post: Gönder
   post_in_channel: Kanalda gönderi paylaş
 profile_card:
   audio_call_with: "%{name} ile sesli arama başlat"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "devtools: %{error}"
     parse: "beklenmeyen yanıt: %{error}"
     launch: "başlatma başarısız oldu: %{error}"
+
+assignments:
+  instructions: "Yönergeler"
+  points: "Puanlar"
+  no_points: "Puan yok"
+  my_work: "Çalışmam"
+  attach: "Ekle"
+  missing: "Teslim edilmedi"
+  submitted: "Teslim edildi"
+  turn_in: "Teslim et"
+  turn_in_late: "Geç teslim et"
+  turn_in_failed: "Çalışman teslim edilemedi. Tekrar dene."
+  title: "Ödevler"
+  loading: "Ödevler yükleniyor ..."
+  failed: "Ödevler yüklenemedi."
+  not_granted: "Rusty Teams'in bunun için izni yok. Teams'de açın."
+  due: "Son tarih: %{date} %{time}"
+  open: "Teams'de aç"
+  tab:
+    upcoming: "Yaklaşan"
+    ready_to_grade: "Notlandırmaya hazır"
+    past_due: "Süresi geçmiş"
+    returned: "İade edildi"
+    drafts: "Taslaklar"
+    completed: "Tamamlandı"
+  empty:
+    upcoming: "Şu anda yaklaşan ödev yok."
+    ready_to_grade: "Şu anda notlandırılacak ödev yok."
+    past_due: "Şu anda süresi geçmiş ödev yok."
+    returned: "Şu anda iade edilen ödev yok."
+    drafts: "Şu anda taslak yok."
+    completed: "Şu anda tamamlanan ödev yok."
+    hint: "Daha fazla sonuç için ilgili sınıf ekibine gidin."

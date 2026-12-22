@@ -30,6 +30,10 @@ impl AppSource {
         }
     }
 
+    pub fn reads(&self, store: &Arc<Store>) -> bool {
+        Arc::ptr_eq(&self.store, store)
+    }
+
     pub fn set_engine(&self, engine: Arc<Engine>) -> bool {
         self.engine.set(engine).is_ok()
     }

@@ -311,6 +311,7 @@ app_menu:
   hide: "Ocultar %{app}"
   hide_others: Ocultar Outros
   show_main_window: Mostrar Janela Principal
+  new_window: "Nova Janela"
   show_all: Mostrar Tudo
   quit: "Sair do %{app}"
   undo: Desfazer
@@ -747,6 +748,9 @@ status_menu:
   view_account: Ver conta
   sign_out: "Sair"
   switch_account: "Alternar conta"
+  add_account: "Adicionar outra conta"
+  new_window: "Nova janela"
+  this_account: "Esta conta"
   set_status_message: Definir mensagem de status
   resume_notifications: Retomar notificações
   chat_list: Lista de chats
@@ -866,3 +870,36 @@ text_viewer:
   failed: "Não foi possível carregar o arquivo: %{detail}"
 shared_tab:
   copy_links: "Copiar links (%{count})"
+
+assignments:
+  instructions: "Instruções"
+  points: "Pontos"
+  no_points: "Sem pontos"
+  my_work: "Meu trabalho"
+  attach: "Anexar"
+  missing: "Não entregue"
+  submitted: "Entregue"
+  turn_in: "Entregar"
+  turn_in_late: "Entregar com atraso"
+  turn_in_failed: "Não foi possível entregar seu trabalho. Tente novamente."
+  title: "Tarefas"
+  loading: "Carregando tarefas ..."
+  failed: "Não foi possível carregar as tarefas."
+  not_granted: "O Rusty Teams não tem permissão para isso. Abra no Teams."
+  due: "Prazo: %{date} às %{time}"
+  open: "Abrir no Teams"
+  tab:
+    upcoming: "Próximas"
+    ready_to_grade: "Prontas para avaliar"
+    past_due: "Atrasadas"
+    returned: "Devolvidas"
+    drafts: "Rascunhos"
+    completed: "Concluídas"
+  empty:
+    upcoming: "Nenhuma tarefa próxima no momento."
+    ready_to_grade: "Nenhuma tarefa para avaliar no momento."
+    past_due: "Nenhuma tarefa atrasada no momento."
+    returned: "Nenhuma tarefa devolvida no momento."
+    drafts: "Nenhum rascunho no momento."
+    completed: "Nenhuma tarefa concluída no momento."
+    hint: "Navegue até a equipe de cada turma para ver mais resultados."

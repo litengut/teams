@@ -33,12 +33,13 @@ struct Known {
     retry_at: Option<Instant>,
 }
 
-static ENDPOINTS: LazyLock<Mutex<HashMap<Option<String>, Known>>> = LazyLock::new(Mutex::default);
+static ENDPOINTS: LazyLock<Mutex<HashMap<(u64, Option<String>), Known>>> =
+    LazyLock::new(Mutex::default);
 
 /// As Teams with `enableAfdPresenceEndpoint`: requests go to `regionGtms.presenceUPS` (the
 /// `/ups/<region>/` proxy) with a token for `regionGtms.unifiedPresence`.
 pub async fn resolve(session: &Session) -> PresenceEndpoint {
-    let tenant = session.tenant().map(str::to_owned);
+    let tenant = session.cache_key();
     if let Some(known) = ENDPOINTS.lock().await.get(&tenant)
         && known
             .retry_at

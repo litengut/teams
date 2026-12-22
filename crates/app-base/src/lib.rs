@@ -1,4 +1,5 @@
 pub mod account_context;
+pub mod accounts;
 pub mod agent_api;
 pub mod agents;
 pub mod app_quit;

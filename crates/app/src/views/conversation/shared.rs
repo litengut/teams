@@ -20,8 +20,8 @@ use crate::notice::short_error;
 use crate::runtime;
 use crate::views::attachment_tray::{display_name, read_attachment};
 use crate::views::channel_tabs::{
-    ChannelPane, TabAction, TabBarActions, fallback_tab_link, header_title_width, render_tab_bar,
-    tab_action,
+    ChannelPane, TabAction, TabBarActions, fallback_tab_link, header_title_width, is_assignments,
+    render_tab_bar, tab_action,
 };
 use crate::views::shared_tab::{
     LibraryView, Listing, MessagesView, SharedCommand, SharedRun, SharedScope, render_library,
@@ -125,6 +125,11 @@ impl ConversationView {
         }
     }
 
+    /// A class channel's Assignments tab covers its posts.
+    pub(super) fn assignments_active(&self) -> bool {
+        self.pane == ChannelPane::Assignments && self.in_feed()
+    }
+
     pub(super) fn shared_active(&self) -> bool {
         self.pane == ChannelPane::Shared && (self.in_feed() || self.in_chat())
     }
@@ -140,6 +145,7 @@ impl ConversationView {
     pub(super) fn reset_channel_tabs(&mut self, cx: &mut Context<Self>) {
         self.pane = ChannelPane::Posts;
         self.tab_links.clear();
+        self.assignments.update(cx, |panel, _| panel.clear());
         self.shared = SharedState {
             generation: self.shared.generation + 1,
             ..SharedState::default()
@@ -157,6 +163,10 @@ impl ConversationView {
             .and_then(|channel_id| store.channel_tabs(&channel_id).ok())
             .unwrap_or_default();
         if tabs != self.channel_tabs {
+            if self.pane == ChannelPane::Assignments && !tabs.iter().any(is_assignments) {
+                self.assignments.update(cx, |panel, _| panel.clear());
+                self.pane = ChannelPane::Posts;
+            }
             self.channel_tabs = tabs;
             cx.notify();
         }
@@ -203,6 +213,14 @@ impl ConversationView {
         else {
             return;
         };
+        if is_assignments(&tab)
+            && let Ok(Some(channel)) = self.app.read(cx).store.channel(&channel_id)
+        {
+            self.select_pane(ChannelPane::Assignments, cx);
+            self.assignments
+                .update(cx, |panel, cx| panel.open(Some(channel.team_id), cx));
+            return;
+        }
         let resolved = self.tab_links.get(&tab.tab_id).map(String::as_str);
         match tab_action(&tab, resolved) {
             TabAction::Browser(url) => app_base::open_link::open_url(cx, &url),

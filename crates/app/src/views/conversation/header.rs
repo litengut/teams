@@ -21,6 +21,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{button::Button, h_flex, v_flex};
 use teams_core::is_notes_chat;
 
+const CHANNEL_HEADER_HEIGHT: f32 = 44.;
+const CHANNEL_AVATAR: f32 = 26.;
+
 impl ConversationView {
     pub fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pinned || self.draft_active {
@@ -229,7 +232,7 @@ impl ConversationView {
                     app.directory
                         .avatar(&teams_core::team_avatar_key(&entry.team.id))
                 });
-                lead = Some(team_avatar(photo, name, key, 36., 9.));
+                lead = Some(team_avatar(photo, name, key, CHANNEL_AVATAR, 7.));
                 if let Some(channel) = team.and_then(|entry| {
                     entry
                         .channels
@@ -242,7 +245,10 @@ impl ConversationView {
         }
         let mut header = h_flex()
             .w_full()
-            .h(px(HEADER_HEIGHT))
+            .h(px(match current.selection {
+                Selection::Channel(_) => CHANNEL_HEADER_HEIGHT,
+                Selection::Chat(_) => HEADER_HEIGHT,
+            }))
             .flex_none()
             .px(px(HEADER_PADDING))
             .gap(px(HEADER_GAP))
@@ -269,8 +275,8 @@ impl ConversationView {
             );
         }
         let channel_note = match current.mode {
-            ViewMode::Flat => None,
-            ViewMode::ThreadList => Some(tr("conversation.tab.posts")),
+            // The Posts tab already names the feed.
+            ViewMode::Flat | ViewMode::ThreadList => None,
             ViewMode::Thread(_) => Some(tr("conversation.header.conversation")),
         };
         if let Some(note) = channel_note {

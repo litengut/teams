@@ -298,6 +298,7 @@ app_menu:
   hide: "Ocultar %{app}"
   hide_others: Ocultar las demás
   show_main_window: Mostrar la ventana principal
+  new_window: "Nueva ventana"
   show_all: Mostrar todo
   quit: "Salir de %{app}"
   undo: Deshacer
@@ -722,6 +723,9 @@ status_menu:
   view_account: Ver cuenta
   sign_out: "Cerrar sesión"
   switch_account: "Cambiar de cuenta"
+  add_account: "Agregar otra cuenta"
+  new_window: "Nueva ventana"
+  this_account: "Esta cuenta"
   set_status_message: Establecer mensaje de estado
   resume_notifications: Reanudar notificaciones
   chat_list: Lista de chats
@@ -835,3 +839,36 @@ regional:
     us: Estados Unidos
 shared_tab:
   copy_links: "Copiar vínculos (%{count})"
+
+assignments:
+  instructions: "Instrucciones"
+  points: "Puntos"
+  no_points: "Sin puntos"
+  my_work: "Mi trabajo"
+  attach: "Adjuntar"
+  missing: "Sin entregar"
+  submitted: "Entregado"
+  turn_in: "Entregar"
+  turn_in_late: "Entregar tarde"
+  turn_in_failed: "No se pudo entregar tu trabajo. Inténtalo de nuevo."
+  title: "Tareas"
+  loading: "Cargando tareas ..."
+  failed: "No se pudieron cargar las tareas."
+  not_granted: "Rusty Teams no tiene permiso para esto. Ábrelo en Teams."
+  due: "Fecha de entrega: %{date} a las %{time}"
+  open: "Abrir en Teams"
+  tab:
+    upcoming: "Próximas"
+    ready_to_grade: "Listas para calificar"
+    past_due: "Vencidas"
+    returned: "Devueltas"
+    drafts: "Borradores"
+    completed: "Completadas"
+  empty:
+    upcoming: "No hay tareas próximas en este momento."
+    ready_to_grade: "No hay tareas para calificar en este momento."
+    past_due: "No hay tareas vencidas en este momento."
+    returned: "No hay tareas devueltas en este momento."
+    drafts: "No hay borradores en este momento."
+    completed: "No hay tareas completadas en este momento."
+    hint: "Ve al equipo de cada clase para ver más resultados."

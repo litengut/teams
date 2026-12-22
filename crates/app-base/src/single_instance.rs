@@ -6,6 +6,8 @@ use crate::notify::wake::Waker;
 
 static ACTIVATION: AtomicBool = AtomicBool::new(false);
 static ACTIVATION_TOKEN: Mutex<Option<String>> = Mutex::new(None);
+/// The instance name the last launch asked for: one process answers for every account it shows.
+static ACTIVATED_NAME: Mutex<Option<String>> = Mutex::new(None);
 static COMMANDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The socket and its command queue belong to the process, so the waker of the center
 /// that reads the queue is kept beside them.
@@ -14,6 +16,9 @@ static WAKER: Mutex<Option<Waker>> = Mutex::new(None);
 /// Starts the first line of a forwarded message that carries the launch's activation token.
 /// The command, if any, follows on the next line. A message without it is only the command.
 const ACTIVATION_TOKEN_LINE: &str = "activation-token ";
+
+/// Asks only whether an instance runs. It must not bring that instance's window up.
+const PROBE: &str = "probe";
 
 const RETRY_INTERVAL: Duration = Duration::from_millis(200);
 const RETRY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -32,6 +37,14 @@ pub fn take_activation() -> bool {
 /// for the window that launch shows.
 pub fn take_activation_token() -> Option<String> {
     ACTIVATION_TOKEN
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .take()
+}
+
+/// The instance name (see [`claim`]) of the launch that woke this process.
+pub fn take_activated_name() -> Option<String> {
+    ACTIVATED_NAME
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .take()
@@ -85,8 +98,14 @@ fn launch_activation_token(command: &str) -> Option<String> {
         .filter(|token| !token.is_empty() && !token.contains('\n'))
 }
 
-fn received(message: &[u8]) {
+fn received(name: &str, message: &[u8]) {
     let message = String::from_utf8_lossy(message);
+    if message == PROBE {
+        return;
+    }
+    *ACTIVATED_NAME
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner()) = Some(name.to_owned());
     let (token, command) = decode(&message);
     if let Some(token) = token {
         *ACTIVATION_TOKEN
@@ -126,6 +145,12 @@ pub fn claim(name: &str, wait_for_previous: bool, command: &str) -> Claim {
 
 pub fn is_running(name: &str) -> bool {
     platform::is_running(name)
+}
+
+/// Answers for `name` too, unless another process already does. Launches of it then wake this
+/// process.
+pub fn claim_also(name: &str) -> bool {
+    !is_running(name) && platform::try_become_primary(name)
 }
 
 fn user_name() -> String {
@@ -197,6 +222,7 @@ mod platform {
             return error != ERROR_ACCESS_DENIED && error != ERROR_PIPE_BUSY;
         }
         let raw_handle = handle.0 as usize;
+        let name = name.to_owned();
         std::thread::spawn(move || {
             let handle = HANDLE(raw_handle as *mut _);
             loop {
@@ -209,7 +235,7 @@ mod platform {
                     let mut pipe = ManuallyDrop::new(unsafe { File::from_raw_handle(handle.0) });
                     let mut message = Vec::new();
                     let _ = pipe.read_to_end(&mut message);
-                    received(&message);
+                    received(&name, &message);
                 } else {
                     std::thread::sleep(CONNECT_INTERVAL);
                 }
@@ -240,7 +266,7 @@ mod platform {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use super::{received, user_name};
+    use super::{PROBE, received, user_name};
 
     const READ_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -277,19 +303,23 @@ mod platform {
             Bound::Taken => return false,
             Bound::Unavailable => return true,
         };
+        let name = name.to_owned();
         std::thread::spawn(move || {
             for mut connection in listener.incoming().flatten() {
                 let _ = connection.set_read_timeout(Some(READ_TIMEOUT));
                 let mut message = Vec::new();
                 let _ = connection.read_to_end(&mut message);
-                received(&message);
+                received(&name, &message);
             }
         });
         true
     }
 
     pub fn is_running(name: &str) -> bool {
-        UnixStream::connect(socket_path(name)).is_ok()
+        UnixStream::connect(socket_path(name)).is_ok_and(|mut stream| {
+            let _ = stream.write_all(PROBE.as_bytes());
+            true
+        })
     }
 
     pub fn notify_primary(name: &str, command: &str) {

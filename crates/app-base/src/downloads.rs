@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -107,6 +107,7 @@ impl DownloadKey {
 #[derive(Default)]
 pub struct Downloads {
     states: HashMap<DownloadKey, DownloadState>,
+    open_when_done: HashSet<DownloadKey>,
 }
 
 impl Downloads {
@@ -135,6 +136,16 @@ impl Downloads {
         }
         self.states.insert(key.clone(), DownloadState::Saving(0));
         true
+    }
+
+    /// The user clicked the file itself, so it opens once its running download is done.
+    pub fn open_when_done(&mut self, key: &DownloadKey) {
+        self.open_when_done.insert(key.clone());
+    }
+
+    /// Whether the file was waiting to open; true only once per request.
+    pub fn take_open(&mut self, key: &DownloadKey) -> bool {
+        self.open_when_done.remove(key)
     }
 
     pub fn set_progress(&mut self, key: &DownloadKey, percent: u8) {
@@ -351,7 +362,73 @@ pub fn free_name(directory: &Path, file_name: &str) -> String {
         .expect("the numbering never runs out")
 }
 
+/// Never launch an executable or script supplied by another user.
+pub fn opens_in_default_app(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "doc"
+            | "docx"
+            | "ppt"
+            | "pptx"
+            | "xls"
+            | "xlsx"
+            | "odt"
+            | "ods"
+            | "odp"
+            | "pdf"
+            | "txt"
+            | "md"
+            | "rtf"
+            | "csv"
+            | "jpg"
+            | "jpeg"
+            | "heic"
+            | "png"
+            | "gif"
+            | "webp"
+            | "mp3"
+            | "mp4"
+            | "mov"
+            | "wav"
+            | "m4a"
+            | "one"
+            | "pages"
+            | "key"
+            | "numbers"
+    )
+}
+
+/// Marks a file others supplied as downloaded, as a browser does, so that the system and Office
+/// open it with their protections for files from the internet. Best effort.
+pub fn mark_from_internet(path: &Path) {
+    if cfg!(target_os = "macos") {
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.as_secs());
+        let _ = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine"])
+            .arg(format!("0081;{time:x};Rusty Teams;"))
+            .arg(path)
+            .status();
+    } else if cfg!(windows) {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+}
+
 impl PartFile {
+    /// An automatic download never implies permission to replace a local file.
+    pub fn finish_unique_as(mut self, name: &str) -> std::io::Result<PathBuf> {
+        self.target.set_file_name(safe_file_name(name));
+        self.replace = false;
+        self.finish()
+    }
+
     /// Writes a uniquely named `<target>.XXXXXX.part` next to `target` (same folder, so the rename
     /// stays on one filesystem). `finish` renames it over `target` only if `target` already existed
     /// here (the user confirmed the overwrite); otherwise it claims a free name. Dropping it
@@ -692,6 +769,48 @@ mod tests {
             explorer_select_argument(Path::new("C:\\Users\\me\\Downloads\\a b.pdf")),
             "/select,\"C:\\Users\\me\\Downloads\\a b.pdf\""
         );
+    }
+
+    #[test]
+    fn only_known_documents_launch_automatically() {
+        for name in ["notes.PDF", "exercise.docx", "slides.key"] {
+            assert!(opens_in_default_app(name.as_ref()), "{name}");
+        }
+        for name in [
+            "notes.pdf.command",
+            "exercise.app",
+            "run.sh",
+            "macro.docm",
+            "unknown",
+        ] {
+            assert!(!opens_in_default_app(name.as_ref()), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_clicked_file_opens_once_after_its_download() {
+        let mut downloads = Downloads::default();
+        let (clicked, saved) = (key("m1", "u"), key("m2", "u"));
+        downloads.begin(&clicked);
+        downloads.begin(&saved);
+        downloads.open_when_done(&clicked);
+        assert!(downloads.take_open(&clicked));
+        assert!(!downloads.take_open(&clicked));
+        assert!(!downloads.take_open(&saved));
+    }
+
+    #[test]
+    fn automatic_download_preserves_existing_files_and_uses_the_drive_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("notes.pdf");
+        std::fs::write(&target, b"existing").unwrap();
+        let mut part = PartFile::create_at(&target).unwrap();
+        part.write(b"new").unwrap();
+        let saved = part.finish_unique_as("notes.pdf").unwrap();
+        assert_ne!(saved, target);
+        assert_eq!(saved.extension().unwrap(), "pdf");
+        assert_eq!(std::fs::read(saved).unwrap(), b"new");
+        assert_eq!(std::fs::read(target).unwrap(), b"existing");
     }
 
     #[test]

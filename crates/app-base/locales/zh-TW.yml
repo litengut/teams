@@ -448,6 +448,7 @@ app_menu:
   hide: "隱藏 %{app}"
   hide_others: 隱藏其他
   show_main_window: 顯示主視窗
+  new_window: "新視窗"
   show_all: 全部顯示
   quit: "結束 %{app}"
   undo: 還原
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: 檢視帳戶
   sign_out: "登出"
   switch_account: 切換帳戶
+  add_account: "新增其他帳戶"
+  new_window: "新視窗"
+  this_account: "此帳戶"
   set_status_message: 設定狀態訊息
   resume_notifications: 恢復通知
   chat_list: 聊天清單
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "更新失敗：%{message}"
 post_card:
   announcement: "公告"
-  post: "貼文"
   post_in_channel: "在頻道中張貼"
 profile_card:
   audio_call_with: "與 %{name} 進行語音通話"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "DevTools：%{error}"
     parse: "非預期的回應：%{error}"
     launch: "啟動失敗：%{error}"
+
+assignments:
+  instructions: "指示"
+  points: "點數"
+  no_points: "無點數"
+  my_work: "我的作業"
+  attach: "附加"
+  missing: "未繳交"
+  submitted: "已繳交"
+  turn_in: "繳交"
+  turn_in_late: "逾期繳交"
+  turn_in_failed: "無法繳交您的作業。請再試一次。"
+  title: "作業"
+  loading: "正在載入作業 ..."
+  failed: "無法載入作業。"
+  not_granted: "Rusty Teams 沒有此權限。請在 Teams 中開啟。"
+  due: "截止日期：%{date} %{time}"
+  open: "在 Teams 中開啟"
+  tab:
+    upcoming: "即將到來"
+    ready_to_grade: "可供評分"
+    past_due: "逾期"
+    returned: "已退回"
+    drafts: "草稿"
+    completed: "已完成"
+  empty:
+    upcoming: "目前沒有即將到來的作業。"
+    ready_to_grade: "目前沒有要評分的作業。"
+    past_due: "目前沒有逾期的作業。"
+    returned: "目前沒有已退回的作業。"
+    drafts: "目前沒有草稿。"
+    completed: "目前沒有已完成的作業。"
+    hint: "請前往個別班級團隊查看更多結果。"

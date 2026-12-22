@@ -429,6 +429,7 @@ app_menu:
   hide: "%{app} を隠す"
   hide_others: ほかを隠す
   show_main_window: メイン ウィンドウを表示
+  new_window: "新しいウィンドウ"
   show_all: すべてを表示
   quit: "%{app} を終了"
   undo: 元に戻す
@@ -1260,6 +1261,9 @@ status_menu:
   view_account: アカウントを表示
   sign_out: "サインアウト"
   switch_account: アカウントを切り替える
+  add_account: "別のアカウントを追加"
+  new_window: "新しいウィンドウ"
+  this_account: "このアカウント"
   set_status_message: ステータス メッセージを設定
   resume_notifications: 通知を再開
   chat_list: チャット リスト
@@ -2375,7 +2379,6 @@ notice_toast:
   update_failed: "更新できませんでした: %{message}"
 post_card:
   announcement: "アナウンス"
-  post: "投稿"
   post_in_channel: "チャネルに投稿"
 profile_card:
   audio_call_with: "%{name} と音声通話を開始"
@@ -2635,3 +2638,36 @@ errors:
     devtools: "devtools: %{error}"
     parse: "予期しない応答: %{error}"
     launch: "起動に失敗しました: %{error}"
+
+assignments:
+  instructions: "手順"
+  points: "ポイント"
+  no_points: "ポイントなし"
+  my_work: "自分の作業"
+  attach: "添付"
+  missing: "未提出"
+  submitted: "提出済み"
+  turn_in: "提出する"
+  turn_in_late: "期限後に提出"
+  turn_in_failed: "課題を提出できませんでした。もう一度お試しください。"
+  title: "課題"
+  loading: "課題を読み込んでいます ..."
+  failed: "課題を読み込めませんでした。"
+  not_granted: "Rusty Teams にはこの権限がありません。Teams で開いてください。"
+  due: "期限: %{date} %{time}"
+  open: "Teams で開く"
+  tab:
+    upcoming: "今後の予定"
+    ready_to_grade: "採点の準備完了"
+    past_due: "期限切れ"
+    returned: "返却済み"
+    drafts: "下書き"
+    completed: "完了"
+  empty:
+    upcoming: "現在、今後の課題はありません。"
+    ready_to_grade: "現在、採点する課題はありません。"
+    past_due: "現在、期限切れの課題はありません。"
+    returned: "現在、返却済みの課題はありません。"
+    drafts: "現在、下書きはありません。"
+    completed: "現在、完了した課題はありません。"
+    hint: "他の結果を確認するには、各クラス チームに移動してください。"

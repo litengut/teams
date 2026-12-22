@@ -184,6 +184,7 @@ mod frames {
     use crate::settings_section::SettingsSection;
     use crate::user_activity::UserInput;
     use crate::views::activity_panel::ACTIVITY_PROPOSALS_TAG;
+    use crate::views::assignments::ASSIGNMENTS_TAB_TAG;
     use crate::views::call_mic_meter::MIC_LEVEL_TAG;
     use crate::views::call_transcript::TranscriptPanel;
     use crate::views::call_view::{CHAT_PANEL_TAG, SIDE_PANEL_HANDLE_TAG};
@@ -656,12 +657,30 @@ mod frames {
 
     fn collect(visual: &mut VisualTestContext, awaited: Option<&'static str>) -> Vec<Tag> {
         let mut frames = 0;
+        let mut splash_seen = false;
+        let mut splash_gone_at: Option<Instant> = None;
         // The shell paints its controls underneath the startup splash. Their bounds
         // exist before the splash has finished fading and stopped intercepting input.
-        while frames < SETTLE_FRAMES
-            || visual.debug_bounds("shell/splash").is_some()
-            || awaited.is_some_and(|path| visual.debug_bounds(path).is_none())
-        {
+        // The islands then rise in under an animation that outlives the fade by up to
+        // CONTENT_RISE - FADE_OUT. While it runs, everything in the islands sits under
+        // the animation's element id, so a popover opened or a press started then is
+        // dropped when it ends. When the splash goes away in this call, wait out the
+        // whole rise; when it went away before the call, the SETTLE_FRAMES sleeps do.
+        loop {
+            let splash_up = visual.debug_bounds("shell/splash").is_some();
+            splash_seen |= splash_up;
+            if splash_seen && !splash_up && splash_gone_at.is_none() {
+                splash_gone_at = Some(Instant::now());
+            }
+            let rising = splash_gone_at
+                .is_some_and(|gone| gone.elapsed() < crate::views::splash::CONTENT_RISE);
+            if frames >= SETTLE_FRAMES
+                && !splash_up
+                && !rising
+                && !awaited.is_some_and(|path| visual.debug_bounds(path).is_none())
+            {
+                break;
+            }
             assert!(
                 frames < SETTLE_LIMIT,
                 "layout did not settle for {awaited:?} (startup splash present: {})",
@@ -696,6 +715,7 @@ mod frames {
                 &MENU,
                 &RECAP_TAB,
                 &RECAP_REGION,
+                &ASSIGNMENTS_TAB_TAG,
                 &PEOPLE_PANEL,
                 &crate::views::shell::rail_flyout::SHOW_APPS_TAG,
                 &crate::views::shell::rail_flyout::RAIL_FLYOUT_TAG,
@@ -782,6 +802,89 @@ mod frames {
             visual.run_until_parked();
         }
         panic!("the call window never opened");
+    }
+
+    /// Where Assignments sits in the demo's rail: after Activity, Chat and Teams.
+    const ASSIGNMENTS_RAIL_INDEX: f32 = 3.;
+    /// One rail app and the gap below it.
+    const RAIL_ITEM_PITCH: f32 = 54.;
+
+    /// Opens the Assignments page from its rail app, through the title bar menu when the rail is
+    /// folded. Teams gives the page no shortcut, so there is no action to dispatch.
+    fn open_assignments(visual: &mut VisualTestContext) {
+        use crate::views::shell::rail_flyout::SHOW_APPS_TAG;
+        collect(visual, None);
+        assert!(
+            visual.update(|_, cx| cx.global::<AppHandle>().0.read(cx).assignments_available()),
+            "a demo channel has the Assignments tab, so the app bar has Assignments from the start"
+        );
+        if visual.debug_bounds(RAIL_TAG).is_none() {
+            let button = visual.debug_bounds(SHOW_APPS_TAG).expect("menu button");
+            visual.simulate_click(button.center(), Default::default());
+            collect(visual, Some(RAIL_TAG));
+        }
+        let rail = visual.debug_bounds(RAIL_TAG).expect("rail rendered");
+        let app = point(
+            rail.center().x,
+            rail.top() + px((ASSIGNMENTS_RAIL_INDEX + 0.5) * RAIL_ITEM_PITCH),
+        );
+        visual.simulate_click(app, Default::default());
+        collect(visual, Some(ASSIGNMENTS_TAB_TAG));
+    }
+
+    #[gpui_kit::test]
+    fn assignments_open_attach_and_turn_in_separately(cx: &mut TestAppContext) {
+        let (handle, _) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        let click = |visual: &mut VisualTestContext, tag: &'static str| {
+            collect(visual, Some(tag));
+            let bounds = visual.debug_bounds(tag).unwrap();
+            visual.simulate_click(bounds.center(), Default::default());
+            collect(visual, None);
+        };
+        open_assignments(&mut visual);
+        click(&mut visual, "assignment-card-0");
+        collect(&mut visual, Some("attach-work"));
+        click(&mut visual, "attach-work");
+        assert!(visual.did_prompt_for_paths());
+        let file = tempfile::Builder::new().suffix(".java").tempfile().unwrap();
+        std::fs::write(file.path(), b"class Example {}").unwrap();
+        visual.simulate_path_prompt_response(|options| {
+            assert!(options.files && options.multiple && !options.directories);
+            Some(vec![file.path().to_owned()])
+        });
+        collect(&mut visual, Some("assignment-file-1"));
+        let position = visual.debug_bounds("assignment-file-1").unwrap().center();
+        let drop_files = |visual: &mut VisualTestContext| {
+            use gpui_kit::{ExternalPaths, FileDropEvent};
+            let files = [
+                tempfile::NamedTempFile::new().unwrap(),
+                tempfile::NamedTempFile::new().unwrap(),
+            ];
+            let paths = ExternalPaths(
+                files
+                    .iter()
+                    .map(|file| {
+                        std::fs::write(file.path(), b"demo attachment").unwrap();
+                        file.path().to_owned()
+                    })
+                    .collect(),
+            );
+            visual.simulate_event(FileDropEvent::Entered { position, paths });
+            visual.simulate_event(FileDropEvent::Pending { position });
+            visual.simulate_event(FileDropEvent::Submit { position });
+            collect(visual, None);
+        };
+        drop_files(&mut visual);
+        collect(&mut visual, Some("assignment-file-3"));
+        assert!(!visual.did_prompt_for_paths());
+        click(&mut visual, "assignment-turn-in");
+        assert!(visual.debug_bounds("attach-work").is_none());
+        drop_files(&mut visual);
+        assert!(visual.debug_bounds("assignment-file-4").is_none());
+        click(&mut visual, "assignment-back");
+        collect(&mut visual, Some("assignment-card-0"));
     }
 
     fn mount(cx: &mut TestAppContext) -> (gpui_kit::AnyWindowHandle, Entity<AppState>) {
@@ -1102,6 +1205,7 @@ mod frames {
                     Some(|visual| visual.dispatch_action(OpenChannelsTab)),
                 ),
                 Screen::Tab("saved", Some(|visual| visual.dispatch_action(OpenSaved))),
+                Screen::Tab("assignments", Some(open_assignments)),
                 Screen::Tab(
                     "calendar",
                     Some(|visual| visual.dispatch_action(OpenCalendar)),
@@ -1263,6 +1367,12 @@ mod frames {
                         }
                     }
                     "agents" => expected.push(AGENTS_LIST),
+                    // The page replaces the list and the conversation, like Calls; its root is
+                    // the main island.
+                    "assignments" => {
+                        expected.retain(|path| *path != "shell/islands/sidebar");
+                        expected.push(ASSIGNMENTS_TAB_TAG);
+                    }
                     "calendar" => {
                         expected.retain(|path| {
                             !matches!(*path, "shell/islands/sidebar" | "shell/islands/main")

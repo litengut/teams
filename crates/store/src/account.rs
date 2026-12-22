@@ -162,6 +162,34 @@ impl Account {
     }
 }
 
+/// The named accounts with a data folder on this device, in no order.
+pub fn stored() -> Vec<Account> {
+    let Some(parent) = named_dirs(DATA_DIR_NAME, None)
+        .and_then(|dirs| product_folder(dirs.data_local_dir(), DATA_DIR_NAME))
+        .and_then(|folder| folder.parent().map(Path::to_path_buf))
+    else {
+        return Vec::new();
+    };
+    stored_in(&parent)
+}
+
+fn stored_in(parent: &Path) -> Vec<Account> {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            // Linux writes the folder in lowercase.
+            let folder = entry.file_name().to_str()?.to_ascii_lowercase();
+            let name = folder
+                .strip_prefix(&DATA_DIR_NAME.to_ascii_lowercase())?
+                .strip_prefix('-')?;
+            Account::named(name).ok()
+        })
+        .collect()
+}
+
 fn base_name(account: Option<&str>) -> &'static str {
     let exists = |name| {
         named_dirs(name, account).is_some_and(|directories| {
@@ -481,6 +509,28 @@ mod tests {
         assert_ne!(work.data_local_dir(), home.data_local_dir());
         assert!(work.data_local_dir().to_string_lossy().contains("-work"));
         assert!(home.data_local_dir().to_string_lossy().contains("-home"));
+    }
+
+    #[test]
+    fn the_stored_accounts_are_the_folders_next_to_the_default_one() {
+        let root = tempfile::tempdir().unwrap();
+        for folder in [
+            "RustyTeams",
+            "RustyTeams-work",
+            "rustyteams-account-2",
+            "RustyTeams-two words",
+            "RustyTeamsters",
+            "other",
+        ] {
+            std::fs::create_dir(root.path().join(folder)).unwrap();
+        }
+        let mut names: Vec<_> = stored_in(root.path())
+            .iter()
+            .filter_map(|account| account.name().map(str::to_owned))
+            .collect();
+        names.sort();
+        assert_eq!(names, ["account-2", "work"]);
+        assert!(stored_in(&root.path().join("missing")).is_empty());
     }
 
     #[test]

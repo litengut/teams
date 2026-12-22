@@ -45,7 +45,7 @@ pub struct FolderInfo {
     pub conversation_ids: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PresenceKind {
     Available,
     Busy,
@@ -57,6 +57,18 @@ pub enum PresenceKind {
 }
 
 impl PresenceKind {
+    /// The name another process of this app reads with [`PresenceKind::from_name`].
+    pub fn name(self) -> String {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|name| name.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
+
+    pub fn from_name(name: &str) -> Option<PresenceKind> {
+        serde_json::from_value(name.into()).ok()
+    }
+
     pub fn label(self) -> String {
         match self {
             PresenceKind::Available => app_base::ui_locale::tr("status.available"),

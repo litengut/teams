@@ -1,4 +1,5 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -41,6 +42,8 @@ const SUBJECT_SIZE: f32 = 14.;
 const FOOTER_AVATAR: f32 = 20.;
 const FOOTER_BUTTON_PADDING: f32 = 6.;
 const FOOTER_BUTTON_VERTICAL: f32 = 4.;
+const POST_IN_CHANNEL_HEIGHT: f32 = 40.;
+const ANNOUNCE_BUTTON_SIZE: f32 = 28.;
 const NEW_STRIPE_WIDTH: f32 = 3.;
 const NEW_BADGE_HEIGHT: f32 = 20.;
 pub const POST_IN_CHANNEL_ANNOUNCE_TAG: &str = "post-in-channel/announcement";
@@ -472,26 +475,7 @@ fn reply_footer(
     )
 }
 
-fn card_action(label: String, glyph: IconName, primary: bool) -> Div {
-    let color = if primary {
-        theme::accent_text()
-    } else {
-        theme::text()
-    };
-    h_flex()
-        .h(px(32.))
-        .px(px(12.))
-        .gap(px(6.))
-        .items_center()
-        .rounded(px(6.))
-        .when(primary, |action| action.bg(theme::reply_surface()))
-        .text_size(px(13.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color)
-        .child(icon(glyph, 14., color))
-        .child(label)
-}
-
+/// One quiet line that opens the new post composer, with the announcement as an icon at its end.
 pub fn post_in_channel_card(
     directory: &Directory,
     open: PostAction,
@@ -502,50 +486,49 @@ pub fn post_in_channel_card(
             directory,
             Some(&me.user_id),
             &me.display_name,
-            ROOT_AVATAR,
+            FOOTER_AVATAR,
         ))
     });
-    v_flex()
+    h_flex()
         .id(POST_IN_CHANNEL_TAG)
         .debug_selector(|| POST_IN_CHANNEL_TAG.into())
         .w_full()
-        .p(px(CARD_PADDING))
-        .gap(px(CARD_GAP))
+        .h(px(POST_IN_CHANNEL_HEIGHT))
+        .pl(px(CARD_PADDING))
+        .pr(px(FOOTER_BUTTON_PADDING))
+        .gap(px(8.))
+        .items_center()
         .rounded(px(CARD_RADIUS))
         .bg(theme::row_hover())
         .cursor_pointer()
         .on_click(move |_, window, cx| open(window, cx))
+        .children(own_avatar)
         .child(
-            h_flex()
-                .gap(px(AVATAR_GAP))
-                .items_center()
-                .children(own_avatar)
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::text_strong())
-                        .child(tr("post_card.post_in_channel")),
-                ),
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .text_color(theme::text_muted())
+                .child(tr("post_card.post_in_channel")),
         )
         .child(
-            h_flex()
-                .gap(px(4.))
-                .child(card_action(
-                    tr("post_card.post"),
-                    IconName::MessageSquare,
-                    true,
-                ))
-                .child(
-                    card_action(tr("post_card.announcement"), IconName::Megaphone, false)
-                        .id(POST_IN_CHANNEL_ANNOUNCE_TAG)
-                        .debug_selector(|| POST_IN_CHANNEL_ANNOUNCE_TAG.into())
-                        .hover(|action| action.bg(theme::reply_surface()))
-                        .on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            announce(window, cx);
-                        }),
-                ),
+            div()
+                .id(POST_IN_CHANNEL_ANNOUNCE_TAG)
+                .debug_selector(|| POST_IN_CHANNEL_ANNOUNCE_TAG.into())
+                .size(px(ANNOUNCE_BUTTON_SIZE))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .hover(|button| button.bg(theme::reply_surface()))
+                .tooltip(|window, cx| Tooltip::new(tr("post_card.announcement")).build(window, cx))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    announce(window, cx);
+                })
+                .child(icon(IconName::Megaphone, 14., theme::text_muted())),
         )
         .into_any_element()
 }

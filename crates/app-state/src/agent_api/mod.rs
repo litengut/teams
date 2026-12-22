@@ -204,12 +204,14 @@ pub fn init(store: Arc<Store>, demo: bool, cx: &mut App) {
     cx.set_global(AgentApiHandle(api));
 }
 
-pub fn engine_ready(engine: Arc<Engine>, cx: &mut App) {
+/// Agents work on the account and org the app started with; the engines of the others are not
+/// for them.
+pub fn engine_ready(engine: Arc<Engine>, store: &Arc<store::Store>, cx: &mut App) {
     let Some(api) = handle(cx) else {
         return;
     };
     let api = api.read(cx);
-    if api.source.set_engine(engine.clone()) {
+    if api.source.reads(store) && api.source.set_engine(engine.clone()) {
         bridge::spawn_message_bridge(engine, api.hub.clone(), api.source.clone());
     }
 }

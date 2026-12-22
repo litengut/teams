@@ -49,7 +49,11 @@ impl ConversationView {
         self.restore_subject(None, window, cx);
         self.toolbar_hovered = None;
         self.reset_copilot();
-        crate::inline_video::stop(cx);
+        // Views built ahead of a switch leave the video and the focus of the shown ones alone.
+        let on_screen = self.app.read(cx).shown || self.pinned || self.popped_out;
+        if on_screen {
+            crate::inline_video::stop(cx);
+        }
         self.toolbar_pinned = None;
         self.toolbar_suppressed = None;
         self.context_menu = None;
@@ -119,11 +123,8 @@ impl ConversationView {
             composer.set_conversation(&conversation_id, window, cx);
         });
         self.sync_reply_composer(window, cx);
-        if self.in_feed() {
-            window.focus(&self.focus_handle, cx);
-        } else if !self.draft_active {
-            self.composer
-                .update(cx, |composer, cx| composer.focus(window, cx));
+        if on_screen {
+            self.focus_opened(window, cx);
         }
         self.hovered_message = None;
         self.pointer_on = PointerOn::default();
@@ -1384,12 +1385,34 @@ impl ConversationView {
         })
         .detach();
     }
+    /// The window shows this conversation again: what arrived meanwhile is read now.
+    /// `focus` puts the cursor where opening the chat puts it.
+    pub(crate) fn came_back(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.mark_read(ReadTrigger::Open, cx);
+        if focus && self.current.is_some() {
+            self.focus_opened(window, cx);
+        }
+    }
+
+    fn focus_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_feed() {
+            window.focus(&self.focus_handle, cx);
+        } else if !self.draft_active {
+            self.composer
+                .update(cx, |composer, cx| composer.focus(window, cx));
+        }
+    }
+
     pub(super) fn mark_read(&mut self, trigger: ReadTrigger, cx: &mut Context<Self>) {
         // Viewing one meeting must not mark the whole channel read.
         if self.draft_active || self.pinned_thread.is_some() {
             return;
         }
         let state = self.app.read(cx);
+        // The window shows another org or account: nobody sees this chat.
+        if !state.shown && !self.pinned && !self.popped_out {
+            return;
+        }
         let Some(selection) = self.current.as_ref().map(|c| c.selection.clone()) else {
             return;
         };

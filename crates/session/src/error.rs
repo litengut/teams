@@ -44,6 +44,17 @@ impl Error {
         matches!(self, Error::NoFreshToken { detail, .. } if is_refusal(detail))
     }
 
+    /// Teams web has no permission for the scope at all. Signing in again gives the same answer.
+    pub fn not_granted(&self) -> bool {
+        match self {
+            Error::LoginRequired(reason) => reason.contains(NOT_GRANTED),
+            Error::NoFreshToken { detail, .. } => {
+                detail.contains(NOT_GRANTED) && !self.refresh_refused()
+            }
+            _ => false,
+        }
+    }
+
     /// Every refresh token in Teams web has expired (`fetch.js`). Unlike a refusal by Microsoft,
     /// Teams web keeps renewing in a hidden frame on its own, and that can still work: the sign-in
     /// cookie of login.microsoftonline.com outlives the refresh tokens.
@@ -57,6 +68,8 @@ impl Error {
     }
 }
 
+/// Part of what `fetch.js` and the session say about a scope without a grant.
+const NOT_GRANTED: &str = "app is not granted";
 /// The reasons `fetch.js` gives when every refresh token in Teams web has expired.
 const TEAMS_ASKS_TO_SIGN_IN: &str = "Teams web asks to sign in again";
 const ALL_REFRESH_TOKENS_EXPIRED: &str = "all refresh tokens expired";
@@ -126,6 +139,20 @@ mod tests {
         assert!(
             !Error::LoginRequired("Teams web asks to sign in again".into()).teams_session_expired()
         );
+    }
+
+    #[test]
+    fn a_scope_without_a_grant_is_not_a_sign_in_problem() {
+        let no_token = |detail: &str| Error::NoFreshToken {
+            scope: "s".into(),
+            detail: detail.into(),
+        };
+        assert!(Error::LoginRequired("the Teams web app is not granted x".into()).not_granted());
+        assert!(
+            no_token(" (token refresh failed in teams: the app is not granted x)").not_granted()
+        );
+        assert!(!Error::LoginRequired("sign in in the browser window".into()).not_granted());
+        assert!(!no_token(" (token refresh failed in teams: invalid_grant)").not_granted());
     }
 
     #[test]

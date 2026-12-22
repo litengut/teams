@@ -448,6 +448,7 @@ app_menu:
   hide: "Ukryj %{app}"
   hide_others: Ukryj pozostałe
   show_main_window: Pokaż okno główne
+  new_window: "Nowe okno"
   show_all: Pokaż wszystko
   quit: "Zakończ %{app}"
   undo: Cofnij
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: Wyświetl konto
   sign_out: "Wyloguj się"
   switch_account: Przełącz konto
+  add_account: "Dodaj kolejne konto"
+  new_window: "Nowe okno"
+  this_account: "To konto"
   set_status_message: Ustaw komunikat o stanie
   resume_notifications: Wznów powiadomienia
   chat_list: Lista czatów
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "Aktualizacja nie powiodła się: %{message}"
 post_card:
   announcement: "Ogłoszenie"
-  post: "Wpis"
   post_in_channel: "Opublikuj w kanale"
 profile_card:
   audio_call_with: "Rozpocznij połączenie audio z: %{name}"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "devtools: %{error}"
     parse: "nieoczekiwana odpowiedź: %{error}"
     launch: "uruchomienie nie powiodło się: %{error}"
+
+assignments:
+  instructions: "Instrukcje"
+  points: "Punkty"
+  no_points: "Bez punktów"
+  my_work: "Moja praca"
+  attach: "Dołącz"
+  missing: "Nie oddano"
+  submitted: "Oddano"
+  turn_in: "Oddaj"
+  turn_in_late: "Oddaj po terminie"
+  turn_in_failed: "Nie udało się oddać pracy. Spróbuj ponownie."
+  title: "Zadania"
+  loading: "Ładowanie zadań ..."
+  failed: "Nie udało się załadować zadań."
+  not_granted: "Rusty Teams nie ma do tego uprawnień. Otwórz to w Teams."
+  due: "Termin: %{date}, %{time}"
+  open: "Otwórz w Teams"
+  tab:
+    upcoming: "Nadchodzące"
+    ready_to_grade: "Gotowe do oceny"
+    past_due: "Zaległe"
+    returned: "Zwrócone"
+    drafts: "Wersje robocze"
+    completed: "Ukończone"
+  empty:
+    upcoming: "Brak nadchodzących zadań."
+    ready_to_grade: "Brak zadań do oceny."
+    past_due: "Brak zaległych zadań."
+    returned: "Brak zwróconych zadań."
+    drafts: "Brak wersji roboczych."
+    completed: "Brak ukończonych zadań."
+    hint: "Przejdź do zespołu danej klasy, aby zobaczyć więcej wyników."

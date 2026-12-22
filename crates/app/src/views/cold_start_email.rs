@@ -13,6 +13,7 @@ use gpui_kit::component::{Disableable as _, v_flex};
 use gpui_kit::*;
 
 use super::title_bar::{TITLE_BAR_HEIGHT, app_icon_image};
+use crate::account_actions::OpenIn;
 use crate::app_state::AppState;
 use crate::i18n::tr;
 use crate::theme;
@@ -25,6 +26,8 @@ pub struct ColdStartEmailPrompt {
     app: Entity<AppState>,
     input: Entity<InputState>,
     checking: bool,
+    /// Another account of this device: the way back for a user who does not add one after all.
+    back: Option<store::account::Account>,
     _subscription: Subscription,
 }
 
@@ -35,6 +38,7 @@ impl ColdStartEmailPrompt {
         input.update(cx, |state, cx| state.focus(window, cx));
         let subscription = cx.subscribe_in(&input, window, Self::on_input_event);
         ColdStartEmailPrompt {
+            back: app.read(cx).account_to_go_back_to(),
             app,
             input,
             checking: false,
@@ -123,5 +127,16 @@ impl Render for ColdStartEmailPrompt {
                     .disabled(checking)
                     .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
             )
+            .children(self.back.clone().map(|account| {
+                Button::new("cold-start-email-back")
+                    .ghost()
+                    .label(tr("conversation.details.back"))
+                    .disabled(checking)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.app.update(cx, |state, cx| {
+                            state.open_account(Some(account.clone()), OpenIn::ThisWindow, cx)
+                        });
+                    }))
+            }))
     }
 }

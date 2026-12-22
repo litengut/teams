@@ -13,6 +13,8 @@ pub enum OrgRequest {
     },
     /// Go back to the home org, stop the refused guest org and say so.
     Refused(String),
+    /// Show this state's own org and account, and open the conversation there.
+    Reveal(String),
     /// An org answers a ring: the call another org holds ends first, as an answer ends the
     /// running call within one org.
     HangUpElsewhere,
@@ -85,6 +87,13 @@ impl AppState {
         }));
     }
 
+    /// Brings this state's own org and account into the main window with `conversation_id` open.
+    pub fn reveal(&mut self, conversation_id: &str, cx: &mut Context<Self>) {
+        cx.emit(AppEvent::Org(OrgRequest::Reveal(
+            conversation_id.to_owned(),
+        )));
+    }
+
     /// The banner's way out of a guest org that cannot connect, e.g. a sign-in the user cannot finish.
     pub fn leave_guest_org(&mut self, cx: &mut Context<Self>) {
         if self.orgs.active_guest().is_none() {
@@ -135,7 +144,7 @@ impl AppState {
     }
 
     fn save_orgs(&self, orgs: &Orgs) -> bool {
-        if self.mode.demo {
+        if self.mode.demo || self.mirror {
             return false;
         }
         let saved = Orgs::path(&self.account).map(|path| orgs.save(&path));

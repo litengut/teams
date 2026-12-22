@@ -247,15 +247,17 @@ pub struct Calendar<T: CardTransport = SessionCardTransport> {
 /// In the 401 for a mailbox on an on-premises Exchange server, sent even when the token is valid.
 const BACKEND_REFUSAL: &str = "Office365 backend request";
 
-static ROUTE_CHOICES: LazyLock<Mutex<HashMap<Option<String>, Arc<AtomicBool>>>> =
-    LazyLock::new(Mutex::default);
+type RouteChoices = HashMap<(u64, Option<String>), Arc<AtomicBool>>;
 
-/// Callers build a new `Calendar` per request, so the route that worked is kept per tenant.
-fn shared_route_choice(tenant: Option<&str>) -> Arc<AtomicBool> {
+static ROUTE_CHOICES: LazyLock<Mutex<RouteChoices>> = LazyLock::new(Mutex::default);
+
+/// Callers build a new `Calendar` per request, so the route that worked is kept per account
+/// and tenant.
+fn shared_route_choice(key: (u64, Option<String>)) -> Arc<AtomicBool> {
     ROUTE_CHOICES
         .lock()
         .unwrap()
-        .entry(tenant.map(str::to_owned))
+        .entry(key)
         .or_default()
         .clone()
 }
@@ -269,7 +271,7 @@ impl Calendar<SessionCardTransport> {
     pub fn new(session: &Session) -> Self {
         let mut calendar =
             Calendar::with_transport(SessionCardTransport::new(session), DEFAULT_MT_REGION);
-        calendar.prefer_classic = shared_route_choice(session.tenant());
+        calendar.prefer_classic = shared_route_choice(session.cache_key());
         calendar
     }
 }
@@ -1291,9 +1293,11 @@ mod tests {
 
     #[test]
     fn the_route_choice_is_shared_per_tenant() {
-        shared_route_choice(Some("route-choice-test-a")).store(true, Ordering::Relaxed);
-        assert!(shared_route_choice(Some("route-choice-test-a")).load(Ordering::Relaxed));
-        assert!(!shared_route_choice(Some("route-choice-test-b")).load(Ordering::Relaxed));
+        let key = |account, tenant: &str| (account, Some(tenant.to_owned()));
+        shared_route_choice(key(1, "route-choice-test-a")).store(true, Ordering::Relaxed);
+        assert!(shared_route_choice(key(1, "route-choice-test-a")).load(Ordering::Relaxed));
+        assert!(!shared_route_choice(key(1, "route-choice-test-b")).load(Ordering::Relaxed));
+        assert!(!shared_route_choice(key(2, "route-choice-test-a")).load(Ordering::Relaxed));
     }
 
     #[tokio::test]

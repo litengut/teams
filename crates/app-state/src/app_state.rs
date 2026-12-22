@@ -80,6 +80,10 @@ pub struct MessageJump {
 
 pub enum AppEvent {
     Sidebar,
+    /// Work was turned in: every list of assignments is out of date.
+    Assignments,
+    /// A sign-in finished: what failed for want of one may load again.
+    SignedIn,
     Activity,
     Selection,
     Messages(String),
@@ -126,6 +130,8 @@ pub enum AppEvent {
     OrgMessage(crate::org_watch::OrgMessage),
     /// For the window: show another org, or leave a refused one.
     Org(crate::org_actions::OrgRequest),
+    /// For the windows: open an account, or start this one's session again.
+    Account(crate::account_actions::AccountRequest),
     /// User-visible state changed and no more specific event applies.
     /// Prefer [`AppState::changed`]. Plain `notify` stays for presence, typing,
     /// and call timers/chrome (call windows still observe those).
@@ -205,10 +211,17 @@ pub struct AppState {
     pub orgs: app_base::orgs::Orgs,
     /// Chats with new messages per org that is not open, for the account menu badge.
     pub org_unread: HashMap<String, HashSet<String>>,
+    /// Chats with new messages per loaded account, for the account menu.
+    pub account_unread: Vec<(store::account::Account, usize)>,
     /// Tenant ids of the other orgs that refuse to renew their session until the user signs in.
     pub org_sign_in: HashSet<String>,
     /// Whether the window shows this state's org. The others stay loaded behind it.
     pub shown: bool,
+    /// A second view of an account that is loaded already, for another window. What must happen
+    /// once per account (sending the outbox, receipts, realtime) is left to the first one.
+    pub mirror: bool,
+    /// The mirrors of this state. They get the backend events it gets.
+    pub mirrors: Vec<gpui_kit::WeakEntity<AppState>>,
     /// Opens the account's guest orgs once the home org signed in; only the home org's state has it.
     pub org_opener: Option<crate::backend::OrgOpener>,
     /// Another loaded org holds the call: one call at a time across orgs, like Teams.
@@ -243,6 +256,10 @@ pub struct AppState {
     pub saved: SavedSet,
     pub call_history: Vec<teams_core::CallLogEntry>,
     pub calendar_events: Vec<chatsvc::CalendarEvent>,
+    /// Class teams: teams whose channels carry the Assignments app. Empty outside schools.
+    pub class_team_ids: Vec<String>,
+    /// The classes of a school account, from the last answer of the assignments service.
+    classes: Option<Vec<teams_core::Class>>,
     pub calendar_event_peek_request: Option<chatsvc::CalendarEvent>,
     /// Authorize URL while Google OAuth waits on the loopback redirect.
     pub google_connect_pending: Option<String>,
@@ -340,6 +357,28 @@ impl Global for AppHandle {}
 
 impl EventEmitter<AppEvent> for AppState {}
 
+const META_CLASSES: &str = "classes";
+
+/// Why the Assignments service or a file of an assignment did not answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignmentError {
+    /// Only a sign-in helps.
+    SignIn,
+    /// Teams web has no permission for it, so a sign-in changes nothing.
+    NotGranted,
+    Failed,
+}
+
+impl AssignmentError {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::SignIn => "auth.email_prompt.title",
+            Self::NotGranted => "assignments.not_granted",
+            Self::Failed => "assignments.failed",
+        }
+    }
+}
+
 pub fn selection_for(sidebar: &Sidebar, conversation_id: &str) -> Option<Selection> {
     if sidebar.chats.iter().any(|chat| chat.id == conversation_id) {
         return Some(Selection::Chat(conversation_id.to_owned()));
@@ -427,6 +466,14 @@ impl AppState {
 
     pub fn new(store: Arc<Store>, mode: Mode) -> Self {
         let sidebar = store.sidebar().unwrap_or_default();
+        let classes = store
+            .meta(META_CLASSES)
+            .ok()
+            .flatten()
+            .and_then(|json| serde_json::from_str(&json).ok());
+        let class_team_ids = store
+            .teams_with_tab(teams_core::ASSIGNMENTS_APP_ID)
+            .unwrap_or_default();
         let speed_dial = crate::call::speed_dial::load(&store);
         let chat_list_width = crate::chat_list_width::ChatListWidth::load(&store);
         let notifications_paused_until = crate::notify::pause::load(&store);
@@ -484,8 +531,11 @@ impl AppState {
             chat_list_width,
             orgs: app_base::orgs::Orgs::default(),
             org_unread: HashMap::new(),
+            account_unread: Vec::new(),
             org_sign_in: HashSet::new(),
             shown: true,
+            mirror: false,
+            mirrors: Vec::new(),
             org_opener: None,
             call_elsewhere: false,
             pending_jump: None,
@@ -516,6 +566,8 @@ impl AppState {
             saved: SavedSet::default(),
             call_history: Vec::new(),
             calendar_events: Vec::new(),
+            class_team_ids,
+            classes,
             calendar_event_peek_request: None,
             google_connect_pending: None,
             google_connect_generation: 0,
@@ -1963,12 +2015,161 @@ impl AppState {
         .detach();
     }
 
+    fn reload_class_teams(&mut self) {
+        if let Ok(ids) = self.store.teams_with_tab(teams_core::ASSIGNMENTS_APP_ID) {
+            self.class_team_ids = ids;
+        }
+    }
+
+    /// Keep the page reachable through sign-in and transient failures. Only a
+    /// successful empty roster rules out classes when no class tab is cached.
+    pub fn has_classes(&self) -> bool {
+        !self.class_team_ids.is_empty()
+            || self
+                .classes
+                .as_ref()
+                .is_some_and(|classes| !classes.is_empty())
+    }
+
+    pub fn assignments_available(&self) -> bool {
+        self.mode.context == app_base::account_context::TeamsContext::Work
+            && (!self.class_team_ids.is_empty()
+                || self
+                    .classes
+                    .as_ref()
+                    .is_none_or(|classes| !classes.is_empty()))
+    }
+
+    /// Never log the service body, request URL or class identifiers. A scope name is safe.
+    pub fn assignment_error(operation: &str, error: &teams_core::Error) -> AssignmentError {
+        use graph::Error::Session;
+        use teams_core::Error::Graph;
+        let (reason, kind) = match error {
+            Graph(Session(session::Error::Api { status, .. })) => {
+                // The session already asked for a new token after a 401.
+                (format!("HTTP {status}"), AssignmentError::Failed)
+            }
+            Graph(Session(error)) if error.not_granted() => {
+                (error.to_string(), AssignmentError::NotGranted)
+            }
+            Graph(Session(session::Error::LoginRequired(_))) => {
+                ("sign-in required".into(), AssignmentError::SignIn)
+            }
+            Graph(Session(error @ session::Error::NoFreshToken { .. }))
+                if error.teams_session_expired() || error.refresh_refused() =>
+            {
+                ("session expired".into(), AssignmentError::SignIn)
+            }
+            Graph(Session(session::Error::NoFreshToken { .. })) => {
+                ("service token unavailable".into(), AssignmentError::Failed)
+            }
+            Graph(Session(_)) => ("transport unavailable".into(), AssignmentError::Failed),
+            _ => ("unexpected response".into(), AssignmentError::Failed),
+        };
+        app_base::diagnostics::record(format!("assignments: {operation}: {reason}"));
+        kind
+    }
+
+    /// Asks the Teams assignments service for the classes. A refusal keeps the last answer.
+    pub fn refresh_classes(&mut self, cx: &mut Context<Self>) {
+        self.read_classes(0, cx);
+    }
+
+    fn read_classes(&mut self, attempt: u32, cx: &mut Context<Self>) {
+        const RETRIES: u32 = 4;
+        if self.connection != ConnectionState::Online {
+            return;
+        }
+        let Some(engine) = self.engine.clone() else {
+            return;
+        };
+        let read = crate::runtime::spawn(async move { engine.classes().await });
+        cx.spawn(async move |this, cx| {
+            let Ok(answer) = read.await else {
+                return;
+            };
+            this.update(cx, |state, cx| match answer {
+                Ok(classes) => {
+                    if state.classes.as_ref() == Some(&classes) {
+                        return;
+                    }
+                    if let Ok(json) = serde_json::to_string(&classes) {
+                        let _ = state.store.set_meta(META_CLASSES, &json);
+                    }
+                    state.classes = Some(classes);
+                    cx.emit(AppEvent::Sidebar);
+                    cx.notify();
+                }
+                Err(error) => {
+                    Self::assignment_error("classes", &error);
+                    if let teams_core::Error::Graph(graph::Error::Session(session::Error::Api {
+                        status: 403 | 404,
+                        ..
+                    })) = &error
+                    {
+                        // No school licence or no such service here. Asked again next start.
+                        if state.classes.is_none() {
+                            state.classes = Some(Vec::new());
+                            cx.emit(AppEvent::Sidebar);
+                            cx.notify();
+                        }
+                    } else if attempt < RETRIES {
+                        let wait = std::time::Duration::from_secs(30 << attempt);
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(wait).await;
+                            this.update(cx, |state, cx| state.read_classes(attempt + 1, cx))
+                                .ok();
+                        })
+                        .detach();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Whether the user teaches `class_id`, or any class. Owners of a class team are its
+    /// teachers until the service has said so.
+    pub fn teaches(&self, class_id: Option<&str>) -> bool {
+        let asked = |id: &str| class_id.is_none_or(|class| class == id);
+        let mut classes = self
+            .classes
+            .iter()
+            .flatten()
+            .filter(|class| asked(&class.id))
+            .peekable();
+        if classes.peek().is_some() {
+            return classes.any(teams_core::Class::is_teacher);
+        }
+        self.sidebar.teams.iter().any(|team| {
+            team.rights.owner && asked(&team.team.id) && self.class_team_ids.contains(&team.team.id)
+        })
+    }
+
+    /// The class's name, else its team's.
+    pub fn class_name(&self, class_id: &str) -> Option<&str> {
+        self.classes
+            .iter()
+            .flatten()
+            .find(|class| class.id == class_id)
+            .and_then(|class| class.name.as_deref())
+            .or_else(|| {
+                self.sidebar
+                    .teams
+                    .iter()
+                    .find(|team| team.team.id == class_id)
+                    .map(|team| team.team.name.as_str())
+            })
+    }
+
     pub fn reload_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar_load.local_change();
         if let Ok(sidebar) = self.store.sidebar() {
             self.sidebar = sidebar;
             self.apply_bot_titles();
         }
+        self.reload_class_teams();
         self.calls_list.invalidate();
         if !self.mode.demo {
             self.reload_directory();
@@ -1985,6 +2186,7 @@ impl AppState {
     ) {
         self.sidebar = loaded.sidebar;
         self.apply_bot_titles();
+        self.reload_class_teams();
         self.calls_list.invalidate();
         let mut presence_changed = false;
         if !self.mode.demo {
@@ -2019,6 +2221,7 @@ impl AppState {
                 if self.connection == ConnectionState::Online {
                     // The account that signed in works: the next refusal may retry SSO off again.
                     app_base::account_context::clear_os_sso_refused(&self.account);
+                    self.refresh_classes(cx);
                 }
                 self.refresh_connection_banner(cx);
                 cx.emit(AppEvent::Status);
@@ -2031,6 +2234,10 @@ impl AppState {
                 self.refresh_connection_banner(cx);
                 cx.emit(AppEvent::Status);
                 cx.notify();
+            }
+            BackendEvent::SignedIn => {
+                self.refresh_classes(cx);
+                cx.emit(AppEvent::SignedIn);
             }
             BackendEvent::SignInHost(host) => {
                 if host != self.sign_in_host {
@@ -2064,7 +2271,7 @@ impl AppState {
             }
             BackendEvent::IncomingImages(images) => self.prefetch_images(images.into_iter(), cx),
             BackendEvent::Engine(engine) => {
-                crate::agent_api::engine_ready(engine.clone(), cx);
+                crate::agent_api::engine_ready(engine.clone(), &self.store, cx);
                 self.engine = Some(engine);
                 if self.custom_emoji_deferred {
                     self.load_custom_emoji(cx);
@@ -2076,6 +2283,7 @@ impl AppState {
                 self.refresh_scheduled(cx);
                 self.refresh_translation_settings(cx);
                 self.refresh_recording_policy(cx);
+                self.refresh_classes(cx);
                 self.refresh_messaging_policy(cx);
                 self.refresh_sound_settings(cx);
                 self.refresh_chat_settings(cx);
@@ -2212,8 +2420,10 @@ impl AppState {
                     // Release any pending shortcode and the picker's loading indicator.
                     cx.emit(AppEvent::CustomEmoji);
                 }
-                self.resend_pending_receipts(&session);
-                self.start_personal_realtime(session, cx);
+                if !self.mirror {
+                    self.resend_pending_receipts(&session);
+                    self.start_personal_realtime(session, cx);
+                }
                 self.resend_outbox(cx);
                 cx.emit(AppEvent::Directory);
             }
@@ -2262,7 +2472,7 @@ impl AppState {
                 app_base::account_context::adopt_work(&self.account, email.to_owned());
             }
         }
-        self.relaunch_process(cx, "cold start email");
+        self.restart_session("cold start email", cx);
     }
 }
 
@@ -2271,7 +2481,13 @@ impl AppState {
         if std::mem::replace(&mut self.relaunching, true) {
             return;
         }
-        self.relaunch_process(cx, reason);
+        self.restart_session(reason, cx);
+    }
+
+    fn restart_session(&mut self, reason: &'static str, cx: &mut Context<Self>) {
+        cx.emit(AppEvent::Account(
+            crate::account_actions::AccountRequest::Restart(reason),
+        ));
     }
 
     /// «Switch account» (banner/settings action): clears the persisted context and relaunches
@@ -2279,14 +2495,14 @@ impl AppState {
     pub fn switch_account(&mut self, cx: &mut Context<Self>) {
         app_base::diagnostics::record("connection: switching account, back to the email prompt");
         app_base::account_context::clear_and_skip_profile_detection(&self.account);
-        self.relaunch_process(cx, "switch account");
+        self.restart_session("switch account", cx);
     }
 
     /// Stops the managed browser, then re-execs this binary. The next process reads whatever
     /// [`app_base::account_context::AccountContext`] is on disk now (already updated by the
     /// caller before this runs). Argv keeps only the account flag instead of threading the
     /// target context through it.
-    fn relaunch_process(&self, cx: &mut Context<Self>, reason: &'static str) {
+    pub fn relaunch_process(&self, cx: &mut Context<Self>, reason: &'static str) {
         let Ok(executable) = std::env::current_exe() else {
             return;
         };
@@ -2452,10 +2668,62 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
-    use super::{AppEvent, AppState, Mode, Selection, chat_title, selection_for, selection_title};
+    use super::{
+        AppEvent, AppState, AssignmentError, Mode, Selection, chat_title, selection_for,
+        selection_title,
+    };
     use crate::backend::BackendEvent;
     use crate::data::Person;
     use store::Sidebar;
+
+    #[test]
+    fn only_a_missing_session_asks_to_sign_in_for_assignments() {
+        let kind = |error: session::Error| {
+            AppState::assignment_error(
+                "test",
+                &teams_core::Error::Graph(graph::Error::Session(error)),
+            )
+        };
+        let no_token = |detail: &str| session::Error::NoFreshToken {
+            scope: "s".into(),
+            detail: detail.into(),
+        };
+        assert_eq!(
+            kind(session::Error::LoginRequired(
+                "the Teams web app is not granted x".into()
+            )),
+            AssignmentError::NotGranted
+        );
+        assert_eq!(
+            kind(session::Error::LoginRequired("sign in".into())),
+            AssignmentError::SignIn
+        );
+        assert_eq!(
+            kind(no_token(" (invalid_grant: MFA)")),
+            AssignmentError::SignIn
+        );
+        assert_eq!(kind(no_token("")), AssignmentError::Failed);
+    }
+
+    #[test]
+    fn known_classes_bring_assignments_from_the_start() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        assert!(AppState::new(store.clone(), Mode::default()).assignments_available());
+        store.set_meta(super::META_CLASSES, "[]").unwrap();
+        assert!(!AppState::new(store.clone(), Mode::default()).assignments_available());
+        let classes =
+            r#"[{"id":"a","name":"Biology","role":"teacher"},{"id":"b","role":"student"}]"#;
+        store.set_meta(super::META_CLASSES, classes).unwrap();
+        let personal = Mode {
+            context: app_base::account_context::TeamsContext::Personal,
+            ..Mode::default()
+        };
+        assert!(!AppState::new(store.clone(), personal).assignments_available());
+        let state = AppState::new(store, Mode::default());
+        assert!(state.assignments_available());
+        assert_eq!(state.class_name("a"), Some("Biology"));
+        assert!(state.teaches(None) && state.teaches(Some("a")) && !state.teaches(Some("b")));
+    }
 
     #[tokio::test]
     async fn a_section_change_fails_when_teams_refuses_it_or_the_save_is_dropped() {

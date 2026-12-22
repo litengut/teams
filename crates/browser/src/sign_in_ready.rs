@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-/// Page script. Returns `{opened, freshResources, asksForSignIn}`. `opened` counts sealed entries
+/// Page script. Returns `{opened, freshResources, asksForSignIn, refreshExpired}`. `opened` counts sealed entries
 /// decrypted with the `msal.cache.encryption` cookie. `freshResources` lists the origins (never the
 /// tokens) of bearer access tokens whose `expiresOn` is still in the future, in the clear or opened.
 /// `asksForSignIn` is Teams web's own state after a failed renewal: an access token issued before
@@ -43,7 +43,10 @@ const PAGE_TEMPLATE: &str = r#"(async () => {
   const origin = (scope) => { try { return new URL(scope).origin; } catch (error) { return null; } };
   const freshResources = [...new Set(plain.concat(openedEntries).filter(fresh)
     .flatMap((entry) => String(entry.target || '').split(' ').map(origin).filter(Boolean)))];
-  return {opened: openedEntries.length, freshResources, asksForSignIn};
+  const refresh = plain.concat(openedEntries).filter((entry) => entry && entry.credentialType === 'RefreshToken');
+  const refreshExpired = refresh.length > 0
+    && refresh.every((entry) => entry.expiresOn && Number(entry.expiresOn) * 1000 <= now);
+  return {opened: openedEntries.length, freshResources, asksForSignIn, refreshExpired};
 })()"#;
 
 /// Without an IC3 token after this long, other fresh tokens are enough. Normaly Teams has it
@@ -82,6 +85,22 @@ pub(crate) fn page_tokens(value: &Value) -> PageTokens {
     } else {
         PageTokens::OnlyOther
     }
+}
+
+/// Whether the page can still get new tokens. A chat token outlives the refresh tokens, so on its
+/// own it says nothing about the other services, each of which needs a token of its own.
+pub(crate) fn session_alive(value: &Value) -> bool {
+    page_tokens(value) == PageTokens::Ic3
+        && value.get("refreshExpired").and_then(Value::as_bool) != Some(true)
+}
+
+/// Page script: whether Teams web can get a token for `resource` now. The token stays in the page.
+pub(crate) fn service_expression(resource: &str) -> String {
+    let resource = Value::from(resource);
+    format!(
+        "({})({{marginMs: 0, forceRefresh: false}}).then((acquire) => acquire({resource}, '.default')).then((answer) => !!answer.token)",
+        session::token_acquirer_script()
+    )
 }
 
 /// Longest pause between two checks that still counts as one wait. The caller checks every
@@ -265,6 +284,22 @@ mod tests {
         assert_eq!(page_tokens(&report), PageTokens::None);
         let report = json!({"opened": 20, "freshResources": [IC3], "asksForSignIn": false});
         assert_eq!(page_tokens(&report), PageTokens::Ic3);
+    }
+
+    #[test]
+    fn a_chat_token_without_a_live_refresh_token_is_no_live_session() {
+        let report = |expired: bool| json!({"freshResources": [IC3], "refreshExpired": expired});
+        assert!(session_alive(&report(false)));
+        assert!(!session_alive(&report(true)));
+        assert!(session_alive(&json!({"freshResources": [IC3]})));
+        assert!(!session_alive(&json!({"freshResources": []})));
+    }
+
+    #[test]
+    fn the_service_check_answers_without_the_token() {
+        let script = service_expression("8f348934");
+        assert!(script.contains(r#"acquire("8f348934", '.default')"#));
+        assert!(script.ends_with("!!answer.token)"));
     }
 
     #[test]

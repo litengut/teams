@@ -93,9 +93,12 @@ enum Resync {
     Full,
 }
 
+#[derive(Clone)]
 pub enum BackendEvent {
     Connection(ConnectionState),
     BrowserSignIn(BrowserSignInState),
+    /// The sign-in window has done its job: what failed for want of a sign-in may load again.
+    SignedIn,
     /// The host of the page the managed sign-in window shows, while it is open.
     SignInHost(Option<String>),
     Engine(Arc<Engine>),
@@ -135,6 +138,7 @@ impl BackendEvent {
         match self {
             BackendEvent::Connection(_) => "Connection".into(),
             BackendEvent::BrowserSignIn(_) => "BrowserSignIn".into(),
+            BackendEvent::SignedIn => "SignedIn".into(),
             BackendEvent::SignInHost(_) => "SignInHost".into(),
             BackendEvent::Engine(_) => "Engine".into(),
             BackendEvent::Calls(_) => "Calls".into(),

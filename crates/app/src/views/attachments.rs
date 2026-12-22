@@ -25,6 +25,7 @@ const IMAGE_MIN_SIDE: f32 = 48.;
 const IMAGE_FALLBACK: (f32, f32) = (240., 160.);
 const IMAGE_RADIUS: f32 = 10.;
 const FILE_CARD_WIDTH: f32 = 300.;
+const FILE_GRID_GAP: f32 = 6.;
 const FILE_BADGE_SIZE: f32 = 34.;
 const SAVE_BUTTON_SIZE: f32 = 28.;
 const SAVE_BUTTON_RADIUS: f32 = 6.;
@@ -416,11 +417,13 @@ fn file_view(
         .child(icon(IconName::ExternalLink, 14., theme::text_muted()))
         .children(button);
     v_flex()
+        .debug_selector(|| id.clone())
         .id(ElementId::Name(id.into()))
         .relative()
         .overflow_hidden()
-        .w_full()
-        .max_w(px(FILE_CARD_WIDTH))
+        .flex_none()
+        .w(px(FILE_CARD_WIDTH))
+        .max_w_full()
         .rounded(px(10.))
         .bg(theme::surface())
         .cursor_pointer()
@@ -631,16 +634,33 @@ pub fn attachments_view(
                     local_image_view(image, format!("{id}-local-image-{index}"))
                 }),
             )
-            .children(files.iter().enumerate().map(|(index, card)| {
-                file_view(
-                    card,
-                    format!("{id}-file-{index}"),
-                    index,
-                    file_actions,
-                    directory,
-                )
-            })),
+            .when(!files.is_empty(), |column| {
+                column.child(file_grid(files, id, directory, file_actions))
+            }),
     )
+}
+
+/// File cards side by side, wrapping onto the next line when the message is too narrow.
+fn file_grid(
+    files: &[FileCard],
+    id: &str,
+    directory: &Directory,
+    file_actions: Option<&FileActions>,
+) -> Div {
+    h_flex()
+        .max_w_full()
+        .flex_wrap()
+        .items_start()
+        .gap(px(FILE_GRID_GAP))
+        .children(files.iter().enumerate().map(|(index, card)| {
+            file_view(
+                card,
+                format!("{id}-file-{index}"),
+                index,
+                file_actions,
+                directory,
+            )
+        }))
 }
 
 #[cfg(test)]
@@ -786,5 +806,98 @@ mod tests {
         assert_eq!(file_subtitle(&card), "PDF document \u{b7} 2 KB");
         let unknown = FileCard { size: None, ..card };
         assert_eq!(file_subtitle(&unknown), "PDF document");
+    }
+
+    mod file_grid {
+        use gpui_kit::component::v_flex;
+        use gpui_kit::test::TestWindowExt as _;
+        use gpui_kit::{
+            Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+            Render, Styled as _, TestAppContext, Window, div, px,
+        };
+        use teams_core::{FileCard, FileKind};
+
+        use super::super::{FILE_CARD_WIDTH, FILE_GRID_GAP, attachments_view};
+        use crate::data::Directory;
+
+        const CARDS: [&str; 3] = ["grid-file-0", "grid-file-1", "grid-file-2"];
+        const AFTER: &str = "after-the-files";
+
+        /// A message in a column of `width`. A chat bubble shrinks to its content, a post fills
+        /// the column.
+        struct Message {
+            width: f32,
+            bubble: bool,
+        }
+
+        impl Render for Message {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let files: Vec<FileCard> = (0..CARDS.len())
+                    .map(|index| FileCard {
+                        name: format!("{index}.pdf"),
+                        kind: FileKind::Pdf,
+                        content_type: None,
+                        size: None,
+                        open_url: String::new(),
+                    })
+                    .collect();
+                let content = v_flex()
+                    .gap(px(6.))
+                    .children(attachments_view(
+                        &[],
+                        &[],
+                        &[],
+                        &[],
+                        &files,
+                        "grid",
+                        &Directory::default(),
+                        None,
+                        None,
+                    ))
+                    .child(div().debug_selector(|| AFTER.into()).h(px(10.)));
+                let column = v_flex().w(px(self.width));
+                if self.bubble {
+                    column
+                        .items_start()
+                        .child(div().max_w_full().child(content))
+                } else {
+                    column.child(content)
+                }
+            }
+        }
+
+        fn layout(cx: &mut TestAppContext, width: f32, bubble: bool) -> [Bounds<Pixels>; 3] {
+            cx.update(gpui_kit::init);
+            let (_, cx) = cx.add_window_view(move |_, _| Message { width, bubble });
+            cx.update(|window, cx| window.render_frame(cx));
+            let cards = CARDS.map(|tag| cx.debug_bounds(tag).expect("a file card"));
+            let after = cx.debug_bounds(AFTER).expect("the row below the files");
+            for card in cards {
+                assert!(card.right() <= px(width), "a card leaves the message");
+                assert!(card.bottom() <= after.top(), "a card covers the next row");
+            }
+            cards
+        }
+
+        #[gpui_kit::test]
+        fn files_sit_side_by_side_and_wrap(cx: &mut TestAppContext) {
+            for bubble in [false, true] {
+                let two_wide = 2. * FILE_CARD_WIDTH + FILE_GRID_GAP + 20.;
+                let [first, second, third] = layout(cx, two_wide, bubble);
+                assert_eq!(second.top(), first.top());
+                assert_eq!(second.left(), first.right() + px(FILE_GRID_GAP));
+                assert_eq!(third.left(), first.left());
+                assert_eq!(third.top(), first.bottom() + px(FILE_GRID_GAP));
+            }
+        }
+
+        #[gpui_kit::test]
+        fn a_narrow_message_stacks_files_and_shrinks_them(cx: &mut TestAppContext) {
+            for bubble in [false, true] {
+                let [first, second, _] = layout(cx, 200., bubble);
+                assert_eq!(first.size.width, px(200.));
+                assert_eq!(second.top(), first.bottom() + px(FILE_GRID_GAP));
+            }
+        }
     }
 }

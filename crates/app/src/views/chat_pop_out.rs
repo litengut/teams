@@ -21,10 +21,13 @@ pub fn pop_in_tooltip() -> String {
 const CHAT_WINDOW_SIZE: (f32, f32) = (760., 820.);
 const CHAT_WINDOW_MIN_SIZE: (f32, f32) = (420., 480.);
 
+/// The state and the chat: every account has chats like "Notes" under the same id.
+type PopOutKey = (EntityId, String);
+
 #[derive(Default)]
 struct ChatPopOuts {
-    windows: HashMap<String, AnyWindowHandle>,
-    opening: Vec<String>,
+    windows: HashMap<PopOutKey, AnyWindowHandle>,
+    opening: Vec<PopOutKey>,
 }
 
 impl Global for ChatPopOuts {}
@@ -42,9 +45,9 @@ impl ChatPopOutView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let closing_chat_id = chat_id.clone();
+        let closing = (app.entity_id(), chat_id.clone());
         window.on_window_should_close(cx, move |_, cx| {
-            forget(&closing_chat_id, cx);
+            forget(&closing, cx);
             true
         });
         let selection = Selection::Chat(chat_id);
@@ -78,29 +81,28 @@ impl Render for ChatPopOutView {
     }
 }
 
-fn forget(chat_id: &str, cx: &mut App) {
+fn forget(key: &PopOutKey, cx: &mut App) {
     if cx.has_global::<ChatPopOuts>() {
-        cx.global_mut::<ChatPopOuts>().windows.remove(chat_id);
+        cx.global_mut::<ChatPopOuts>().windows.remove(key);
     }
 }
 
 pub fn pop_out_chat(app: &Entity<AppState>, chat_id: &str, cx: &mut App) {
+    let key = (app.entity_id(), chat_id.to_owned());
     let pop_outs = cx.default_global::<ChatPopOuts>();
-    if pop_outs.opening.iter().any(|opening| opening == chat_id) {
+    if pop_outs.opening.contains(&key) {
         return;
     }
-    if let Some(handle) = pop_outs.windows.get(chat_id).copied() {
+    if let Some(handle) = pop_outs.windows.get(&key).copied() {
         if handle
             .update(cx, |_, window, _| window.activate_window())
             .is_ok()
         {
             return;
         }
-        cx.global_mut::<ChatPopOuts>().windows.remove(chat_id);
+        cx.global_mut::<ChatPopOuts>().windows.remove(&key);
     }
-    cx.global_mut::<ChatPopOuts>()
-        .opening
-        .push(chat_id.to_owned());
+    cx.global_mut::<ChatPopOuts>().opening.push(key.clone());
     let title = selection_title(&app.read(cx).sidebar, &Selection::Chat(chat_id.to_owned()));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -118,14 +120,13 @@ pub fn pop_out_chat(app: &Entity<AppState>, chat_id: &str, cx: &mut App) {
     let (app, chat_id) = (app.clone(), chat_id.to_owned());
     // open_window draws right away, and the conversation view reads the app entity while rendering.
     cx.defer(move |cx| {
-        let window_chat_id = chat_id.clone();
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| ChatPopOutView::new(app, window_chat_id, window, cx))
+            cx.new(|cx| ChatPopOutView::new(app, chat_id, window, cx))
         });
         let pop_outs = cx.global_mut::<ChatPopOuts>();
-        pop_outs.opening.retain(|opening| opening != &chat_id);
+        pop_outs.opening.retain(|opening| opening != &key);
         if let Ok((handle, _)) = opened {
-            pop_outs.windows.insert(chat_id, handle);
+            pop_outs.windows.insert(key, handle);
         }
     });
 }
@@ -136,17 +137,21 @@ pub fn return_to_main_window(
     window: &mut Window,
     cx: &mut App,
 ) {
-    forget(chat_id, cx);
+    forget(&(app.entity_id(), chat_id.to_owned()), cx);
     let selection = Selection::Chat(chat_id.to_owned());
     app.update(cx, |state, cx| state.select(selection, cx));
-    let main_window = cx
-        .windows()
-        .into_iter()
-        .find(|handle| handle.downcast::<crate::loaded_orgs::MainRoot>().is_some());
-    if let Some(main_window) = main_window {
-        main_window
-            .update(cx, |_, window, _| window.activate_window())
-            .ok();
+    let orgs = crate::loaded_orgs::handle(cx).filter(|_| !app.read(cx).mirror);
+    if let Some(orgs) = orgs.filter(|orgs| orgs.read(cx).shown() != app) {
+        // The main window went on to another org or account.
+        drop(orgs);
+        app.update(cx, |state, cx| state.reveal(chat_id, cx));
+    } else {
+        let host = crate::loaded_orgs::extra_window_of(app, cx)
+            .or_else(|| crate::main_window::current(cx));
+        if let Some(host) = host {
+            host.update(cx, |_, window, _| window.activate_window())
+                .ok();
+        }
     }
     window.remove_window();
 }

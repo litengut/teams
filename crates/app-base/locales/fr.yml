@@ -448,6 +448,7 @@ app_menu:
   hide: "Masquer %{app}"
   hide_others: Masquer les autres
   show_main_window: Afficher la fenêtre principale
+  new_window: "Nouvelle fenêtre"
   show_all: Tout afficher
   quit: "Quitter %{app}"
   undo: Annuler
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: Afficher le compte
   sign_out: "Se déconnecter"
   switch_account: "Changer de compte"
+  add_account: "Ajouter un autre compte"
+  new_window: "Nouvelle fenêtre"
+  this_account: "Ce compte"
   set_status_message: "Définir le message d'état"
   resume_notifications: Reprendre les notifications
   chat_list: Liste des conversations
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "Échec de la mise à jour : %{message}"
 post_card:
   announcement: "Annonce"
-  post: "Publication"
   post_in_channel: "Publier dans le canal"
 profile_card:
   audio_call_with: "Démarrer un appel audio avec %{name}"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "devtools : %{error}"
     parse: "réponse inattendue : %{error}"
     launch: "échec du lancement : %{error}"
+
+assignments:
+  instructions: "Instructions"
+  points: "Points"
+  no_points: "Aucun point"
+  my_work: "Mon travail"
+  attach: "Joindre"
+  missing: "Non remis"
+  submitted: "Remis"
+  turn_in: "Remettre"
+  turn_in_late: "Remettre en retard"
+  turn_in_failed: "Impossible de remettre votre travail. Réessayez."
+  title: "Devoirs"
+  loading: "Chargement des devoirs ..."
+  failed: "Impossible de charger les devoirs."
+  not_granted: "Rusty Teams n’a pas l’autorisation nécessaire. Ouvrez cet élément dans Teams."
+  due: "À rendre le %{date} à %{time}"
+  open: "Ouvrir dans Teams"
+  tab:
+    upcoming: "À venir"
+    ready_to_grade: "Prêt à noter"
+    past_due: "En retard"
+    returned: "Retourné"
+    drafts: "Brouillons"
+    completed: "Terminé"
+  empty:
+    upcoming: "Aucun devoir à venir pour le moment."
+    ready_to_grade: "Aucun devoir à noter pour le moment."
+    past_due: "Aucun devoir en retard pour le moment."
+    returned: "Aucun devoir retourné pour le moment."
+    drafts: "Aucun brouillon pour le moment."
+    completed: "Aucun devoir terminé pour le moment."
+    hint: "Accédez à l'équipe de chaque classe pour voir d'autres résultats."

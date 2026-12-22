@@ -31,6 +31,7 @@ pub enum ChannelPane {
     Posts,
     Shared,
     Recap,
+    Assignments,
 }
 
 pub type SelectPane = Rc<dyn Fn(ChannelPane, &mut App)>;
@@ -46,6 +47,11 @@ pub struct TabBarActions {
 pub enum TabAction {
     Browser(String),
     ResolveLink,
+}
+
+pub fn is_assignments(tab: &ChannelTabRecord) -> bool {
+    tab.definition_id
+        .eq_ignore_ascii_case(teams_core::ASSIGNMENTS_APP_ID)
 }
 
 pub fn tab_action(tab: &ChannelTabRecord, resolved_link: Option<&str>) -> TabAction {
@@ -76,7 +82,7 @@ pub fn visible_tab_count(tabs: &[ChannelTabRecord], available_width: f32) -> usi
         + label_width(&tr("conversation.tab.shared"), false);
     let widths: Vec<f32> = tabs
         .iter()
-        .map(|tab| TAB_GAP + label_width(&tab.name, true))
+        .map(|tab| TAB_GAP + label_width(&tab.name, !is_assignments(tab)))
         .collect();
     if fixed + widths.iter().sum::<f32>() <= available_width {
         return tabs.len();
@@ -155,7 +161,7 @@ fn overflow_button(hidden: &[(usize, String)], actions: &TabBarActions) -> impl 
             entries.iter().fold(menu, |menu, (index, name)| {
                 let (open, index) = (open.clone(), *index);
                 menu.item(
-                    PopupMenuItem::new(format!("{name} {EXTERNAL_ARROW}"))
+                    PopupMenuItem::new(name.clone())
                         .on_click(move |_, window, cx| open(index, window, cx)),
                 )
             })
@@ -192,8 +198,8 @@ pub fn render_tab_bar(
         tab_label(
             ElementId::NamedInteger("channel-tab".into(), index as u64),
             &tab.name,
-            false,
-            true,
+            is_assignments(tab) && pane == ChannelPane::Assignments,
+            !is_assignments(tab),
             move |window, cx| open(index, window, cx),
         )
     });
@@ -201,7 +207,16 @@ pub fn render_tab_bar(
         .iter()
         .enumerate()
         .skip(visible)
-        .map(|(index, tab)| (index, tab.name.clone()))
+        .map(|(index, tab)| {
+            (
+                index,
+                if is_assignments(tab) {
+                    tab.name.clone()
+                } else {
+                    format!("{} {EXTERNAL_ARROW}", tab.name)
+                },
+            )
+        })
         .collect();
     header_tab_row()
         .child(posts)

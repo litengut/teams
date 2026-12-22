@@ -35,6 +35,7 @@ actions!(
         ToggleFullScreen,
         CloseWindow,
         MinimizeWindow,
+        NewWindow,
         ZoomWindow,
         BringAllToFront,
         OpenHelp,
@@ -78,6 +79,11 @@ pub fn install(state: Entity<AppState>, cx: &mut App) {
     cx.on_action(|_: &ShowMainWindow, cx| crate::main_window::show(cx));
     cx.on_action(|_: &QuitApp, cx| crate::quit::request(crate::quit::QuitFrom::ActiveWindow, cx));
     register_window_actions(cx);
+    cx.on_action(|_: &NewWindow, cx| {
+        if let Some(state) = app_state(cx) {
+            state.update(cx, |state, cx| state.open_another_window(cx));
+        }
+    });
     cx.on_action(|_: &OpenHelp, cx| open_help(cx));
     cx.on_action(|_: &CollectSupportFiles, cx| collect_support_files(cx));
     // The update notices show in the main window, so bring it up first.
@@ -110,8 +116,11 @@ struct MenuState(Entity<AppState>);
 
 impl Global for MenuState {}
 
+/// The account the user is in, else the one the app started with.
 fn app_state(cx: &App) -> Option<Entity<AppState>> {
-    cx.try_global::<MenuState>().map(|menu| menu.0.clone())
+    cx.try_global::<crate::app_state::AppHandle>()
+        .map(|front| front.0.clone())
+        .or_else(|| cx.try_global::<MenuState>().map(|menu| menu.0.clone()))
 }
 
 /// Brings the main window up, then opens settings in it. The second step is deferred
@@ -120,7 +129,10 @@ fn open_settings(section: SettingsSection, cx: &mut App) {
     let Some(state) = app_state(cx) else {
         return;
     };
-    crate::main_window::show(cx);
+    // A window beside the main one opens them itself.
+    if !state.read(cx).mirror {
+        crate::main_window::show(cx);
+    }
     cx.defer(move |cx| state.update(cx, |state, cx| state.open_settings(section, cx)));
 }
 
@@ -227,6 +239,7 @@ pub fn menus(updates: bool) -> Vec<Menu> {
             MenuItem::action(tr("app_menu.full_screen"), ToggleFullScreen),
         ]),
         Menu::new(tr("app_menu.menu_window")).items([
+            MenuItem::action(tr("app_menu.new_window"), NewWindow),
             MenuItem::action(tr("app_menu.close"), CloseWindow),
             MenuItem::action(tr("app_menu.minimize"), MinimizeWindow),
             MenuItem::action(tr("app_menu.zoom"), ZoomWindow),
@@ -248,7 +261,7 @@ mod tests {
 
     use super::{
         AboutApp, BringAllToFront, CheckForUpdates, CloseWindow, CollectSupportFiles, HideApp,
-        HideOtherApps, MinimizeWindow, OpenHelp, OpenSettings, PastePlainText, QuitApp,
+        HideOtherApps, MinimizeWindow, NewWindow, OpenHelp, OpenSettings, PastePlainText, QuitApp,
         ShowAllApps, ShowMainWindow, ToggleFullScreen, ZoomIn, ZoomOut, ZoomReset, ZoomWindow,
         bind_keys, menus, register_window_actions,
     };
@@ -363,6 +376,7 @@ mod tests {
         assert_eq!(
             outline(&menus[3].items),
             [
+                NewWindow.name(),
                 CloseWindow.name(),
                 MinimizeWindow.name(),
                 ZoomWindow.name(),

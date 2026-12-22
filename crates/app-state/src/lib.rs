@@ -1,4 +1,5 @@
 pub mod absence_notice;
+pub mod account_actions;
 pub mod activity;
 pub mod agent_api;
 pub mod agents;

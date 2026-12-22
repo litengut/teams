@@ -653,7 +653,9 @@ impl Browser {
             return false;
         }
         let expression = crate::sign_in_ready::guest_page_expression(realm, since_ms);
-        self.teams_page_flag(&expression).await
+        self.teams_page_value(&expression)
+            .await
+            .is_some_and(|value| crate::sign_in_ready::guest_sign_in_ready(&value))
     }
 
     async fn teams_page_tokens(&self) -> crate::sign_in_ready::PageTokens {
@@ -677,27 +679,28 @@ impl Browser {
     }
 
     async fn page_tokens_of(&self, tab: &Tab) -> crate::sign_in_ready::PageTokens {
-        use crate::sign_in_ready::{PageTokens, page_tokens};
-        let expression = crate::sign_in_ready::PAGE_EXPRESSION.as_str();
+        self.page_value(tab, &crate::sign_in_ready::PAGE_EXPRESSION)
+            .await
+            .map_or(crate::sign_in_ready::PageTokens::None, |value| {
+                crate::sign_in_ready::page_tokens(&value)
+            })
+    }
+
+    /// What `expression`, a promise, resolves to in `tab`; `None` when the page does not answer.
+    async fn page_value(&self, tab: &Tab, expression: &str) -> Option<Value> {
         if let Some(bidi) = &self.inner.bidi {
             let evaluate = tokio::time::timeout(
                 self.inner.timeouts.probe,
                 bidi.evaluate(&tab.id, expression),
             );
-            return match evaluate.await {
-                Ok(Ok(value)) => page_tokens(&value),
-                _ => PageTokens::None,
-            };
+            return evaluate.await.ok()?.ok();
         }
-        let Some(devtools) = self.devtools() else {
-            return crate::sign_in_ready::PageTokens::None;
-        };
         let params = json!({
             "expression": expression,
             "returnByValue": true,
             "awaitPromise": true
         });
-        devtools
+        self.devtools()?
             .page_call(
                 &tab.id,
                 "Runtime.evaluate",
@@ -705,55 +708,23 @@ impl Browser {
                 self.inner.timeouts.probe,
             )
             .await
-            .ok()
-            .and_then(|value| value.pointer("/result/value").cloned())
-            .map_or(PageTokens::None, |value| page_tokens(&value))
+            .ok()?
+            .pointer("/result/value")
+            .cloned()
     }
 
-    async fn teams_page_flag(&self, expression: &str) -> bool {
-        let Ok(tabs) = self.tabs().await else {
-            return false;
-        };
-        let Some(tab) = targets::app_tab(&tabs, App::Teams) else {
-            return false;
-        };
-        if tab.parked {
-            return false;
-        }
-        let value = if let Some(bidi) = &self.inner.bidi {
-            let evaluate = tokio::time::timeout(
-                self.inner.timeouts.probe,
-                bidi.evaluate(&tab.id, expression),
-            );
-            match evaluate.await {
-                Ok(Ok(value)) => value,
-                _ => return false,
-            }
-        } else {
-            let Some(devtools) = self.devtools() else {
-                return false;
-            };
-            let params = json!({
-                "expression": expression,
-                "returnByValue": true,
-                "awaitPromise": true
-            });
-            let Some(value) = devtools
-                .page_call(
-                    &tab.id,
-                    "Runtime.evaluate",
-                    params,
-                    self.inner.timeouts.probe,
-                )
-                .await
-                .ok()
-                .and_then(|value| value.pointer("/result/value").cloned())
-            else {
-                return false;
-            };
-            value
-        };
-        crate::sign_in_ready::guest_sign_in_ready(&value)
+    /// [`Browser::page_value`] in the Teams tab; `None` without one, or while it is parked.
+    async fn teams_page_value(&self, expression: &str) -> Option<Value> {
+        let tabs = self.tabs().await.ok()?;
+        let tab = targets::app_tab(&tabs, App::Teams).filter(|tab| !tab.parked)?;
+        self.page_value(tab, expression).await
+    }
+
+    /// True when the Teams page can get a token for `resource`, a service with a token of its own.
+    /// Asks Microsoft when the page holds none, so callers leave time between two checks.
+    pub async fn teams_service_ready(&self, resource: &str) -> bool {
+        let expression = crate::sign_in_ready::service_expression(resource);
+        self.teams_page_value(&expression).await == Some(Value::Bool(true))
     }
 
     /// Closes the login pages of `tenants` (Chromium only; Firefox keeps them). Returns how many.
@@ -844,7 +815,7 @@ impl Browser {
 
     /// Clears stale MSAL and `tmp.auth.v1.*` entries from the Teams tab's `localStorage` before
     /// reopening the visible sign-in window, so Teams performs a top-level OAuth navigation
-    /// instead of showing cached chats with no login form. No-op when a fresh IC3 token exists.
+    /// instead of showing cached chats with no login form. No-op while the session is alive.
     async fn clear_stale_teams_auth_locked(&self) {
         if self.primary_app() != App::Teams || self.port_taken().await {
             return;
@@ -855,7 +826,11 @@ impl Browser {
         let Some(tab) = targets::app_tab(&tabs, App::Teams) else {
             return;
         };
-        if self.page_tokens_of(tab).await == crate::sign_in_ready::PageTokens::Ic3 {
+        if self
+            .page_value(tab, &crate::sign_in_ready::PAGE_EXPRESSION)
+            .await
+            .is_some_and(|value| crate::sign_in_ready::session_alive(&value))
+        {
             return;
         }
         let expression = crate::sign_in_ready::CLEAR_STALE_AUTH_EXPRESSION;

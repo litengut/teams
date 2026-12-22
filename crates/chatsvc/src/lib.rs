@@ -1,6 +1,7 @@
 pub mod activity_feed;
 pub mod activity_mentions;
 pub mod ams;
+pub mod assignments;
 pub mod bot_profiles;
 pub mod caldav;
 pub mod calendar;

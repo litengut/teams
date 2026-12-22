@@ -22,7 +22,8 @@ use crate::app_state::AppState;
 const MARKER_FILE: &str = "sign-out-pending";
 /// Account files and folders in the data folder, besides the cache databases. Both contexts are
 /// covered: a personal sign-in keeps its images and its `account-context.json` too.
-const ACCOUNT_ENTRIES: [&str; 7] = [
+const ACCOUNT_ENTRIES: [&str; 8] = [
+    app_base::accounts::PROFILE_FILE,
     app_base::orgs::ORGS_FILE,
     app_base::account_context::CONTEXT_FILE,
     app_base::account_context::OS_SSO_REFUSED_FILE,
@@ -167,6 +168,11 @@ fn marker_path(account: &Account) -> Option<PathBuf> {
     account
         .data_local_dir()
         .map(|folder| folder.join(MARKER_FILE))
+}
+
+/// Whether `account` was signed out and its files are still there.
+pub fn is_pending(account: &Account) -> bool {
+    marker_path(account).is_some_and(|marker| marker.exists())
 }
 
 /// Runs at start, before the store, the orgs and the sign-in browser open: after a sign-out,

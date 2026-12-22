@@ -298,6 +298,7 @@ app_menu:
   hide: "Verberg %{app}"
   hide_others: Andere verbergen
   show_main_window: Hoofdvenster tonen
+  new_window: "Nieuw venster"
   show_all: Alles tonen
   quit: "Stop %{app}"
   undo: Ongedaan maken
@@ -722,6 +723,9 @@ status_menu:
   view_account: Account bekijken
   sign_out: "Afmelden"
   switch_account: "Van account wisselen"
+  add_account: "Nog een account toevoegen"
+  new_window: "Nieuw venster"
+  this_account: "Dit account"
   set_status_message: Statusbericht instellen
   resume_notifications: Meldingen hervatten
   chat_list: Chatlijst
@@ -835,3 +839,36 @@ regional:
     us: Verenigde Staten
 shared_tab:
   copy_links: "Koppelingen kopiëren (%{count})"
+
+assignments:
+  instructions: "Instructies"
+  points: "Punten"
+  no_points: "Geen punten"
+  my_work: "Mijn werk"
+  attach: "Bijvoegen"
+  missing: "Niet ingeleverd"
+  submitted: "Ingeleverd"
+  turn_in: "Inleveren"
+  turn_in_late: "Te laat inleveren"
+  turn_in_failed: "Je werk kon niet worden ingeleverd. Probeer het opnieuw."
+  title: "Opdrachten"
+  loading: "Opdrachten laden ..."
+  failed: "Kan opdrachten niet laden."
+  not_granted: "Rusty Teams heeft hiervoor geen toestemming. Open het in Teams."
+  due: "Inleveren op %{date} om %{time}"
+  open: "Openen in Teams"
+  tab:
+    upcoming: "Aankomend"
+    ready_to_grade: "Klaar om te beoordelen"
+    past_due: "Te laat"
+    returned: "Teruggegeven"
+    drafts: "Concepten"
+    completed: "Voltooid"
+  empty:
+    upcoming: "Momenteel geen aankomende opdrachten."
+    ready_to_grade: "Momenteel geen opdrachten om te beoordelen."
+    past_due: "Momenteel geen te late opdrachten."
+    returned: "Momenteel geen teruggegeven opdrachten."
+    drafts: "Momenteel geen concepten."
+    completed: "Momenteel geen voltooide opdrachten."
+    hint: "Ga naar het team van de afzonderlijke klas voor meer resultaten."

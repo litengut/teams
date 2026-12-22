@@ -581,7 +581,7 @@ fn saved_before(
 
 impl AppState {
     pub fn resend_outbox(&mut self, cx: &mut Context<Self>) {
-        if self.mode.demo || self.mode.read_only || self.outbox_resending {
+        if self.mirror || self.mode.demo || self.mode.read_only || self.outbox_resending {
             return;
         }
         if let Some(engine) = self.engine.clone() {

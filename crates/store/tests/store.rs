@@ -1786,6 +1786,53 @@ fn channel_tabs_keep_their_saved_order_and_are_replaced_on_refresh() {
 }
 
 #[test]
+fn teams_with_a_tab_are_found_by_its_app_in_any_case() {
+    let store = Store::open_in_memory().unwrap();
+    let team = |id: &str| TeamRecord {
+        id: id.to_owned(),
+        name: id.to_owned(),
+    };
+    store.upsert_teams(&[team("class"), team("club")]).unwrap();
+    let channel = |id: &str, team_id: &str| ChannelRecord {
+        id: id.to_owned(),
+        team_id: team_id.to_owned(),
+        name: id.to_owned(),
+        membership_type: None,
+        last_message_at: None,
+        unread: false,
+    };
+    store
+        .upsert_channels(&[channel("general", "class"), channel("lounge", "club")])
+        .unwrap();
+    let layout = |team_id: &str, channel_id: &str, definition_id: &str| TeamLayoutRecord {
+        rights: Default::default(),
+        team_id: team_id.to_owned(),
+        hidden: false,
+        channels: vec![ChannelLayoutRecord {
+            substrate_group_id: None,
+            channel_id: channel_id.to_owned(),
+            general: true,
+            hidden: false,
+            tabs: vec![ChannelTabRecord {
+                tab_id: format!("{channel_id}-tab"),
+                name: "Tab".to_owned(),
+                definition_id: definition_id.to_owned(),
+                open_url: None,
+            }],
+            notifications: ChannelNotifications::default(),
+        }],
+    };
+    store
+        .replace_team_layout(&[
+            layout("class", "general", "APP-ID"),
+            layout("club", "lounge", "other"),
+        ])
+        .unwrap();
+    assert_eq!(store.teams_with_tab("app-id").unwrap(), ["class"]);
+    assert!(store.teams_with_tab("missing").unwrap().is_empty());
+}
+
+#[test]
 fn channel_notifications_default_to_feed_and_survive_layout_and_local_writes() {
     let store = Store::open_in_memory().unwrap();
     store

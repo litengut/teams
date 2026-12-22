@@ -448,6 +448,7 @@ app_menu:
   hide: "%{app} ausblenden"
   hide_others: Andere ausblenden
   show_main_window: Hauptfenster anzeigen
+  new_window: "Neues Fenster"
   show_all: Alle einblenden
   quit: "%{app} beenden"
   undo: Widerrufen
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: Konto anzeigen
   sign_out: "Abmelden"
   switch_account: Konto wechseln
+  add_account: "Weiteres Konto hinzufügen"
+  new_window: "Neues Fenster"
+  this_account: "Dieses Konto"
   set_status_message: Statusmeldung festlegen
   resume_notifications: Benachrichtigungen fortsetzen
   chat_list: Chatliste
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "Aktualisierung fehlgeschlagen: %{message}"
 post_card:
   announcement: "Ankündigung"
-  post: "Beitrag"
   post_in_channel: "Im Kanal posten"
 profile_card:
   audio_call_with: "Audioanruf mit %{name} starten"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "DevTools: %{error}"
     parse: "unerwartete Antwort: %{error}"
     launch: "Start fehlgeschlagen: %{error}"
+
+assignments:
+  instructions: "Anweisungen"
+  points: "Punkte"
+  no_points: "Keine Punkte"
+  my_work: "Meine Arbeit"
+  attach: "Anfügen"
+  missing: "Nicht abgegeben"
+  submitted: "Abgegeben"
+  turn_in: "Abgeben"
+  turn_in_late: "Verspätet abgeben"
+  turn_in_failed: "Deine Arbeit konnte nicht abgegeben werden. Versuche es erneut."
+  title: "Aufgaben"
+  loading: "Aufgaben werden geladen ..."
+  failed: "Aufgaben konnten nicht geladen werden."
+  not_granted: "Rusty Teams hat dafür keine Berechtigung. Öffnen Sie es in Teams."
+  due: "Fällig am %{date} um %{time}"
+  open: "In Teams öffnen"
+  tab:
+    upcoming: "Anstehend"
+    ready_to_grade: "Bereit zur Bewertung"
+    past_due: "Überfällig"
+    returned: "Zurückgegeben"
+    drafts: "Entwürfe"
+    completed: "Abgeschlossen"
+  empty:
+    upcoming: "Derzeit keine anstehenden Aufgaben."
+    ready_to_grade: "Derzeit keine Aufgaben zu bewerten."
+    past_due: "Derzeit keine überfälligen Aufgaben."
+    returned: "Derzeit keine zurückgegebenen Aufgaben."
+    drafts: "Derzeit keine Entwürfe."
+    completed: "Derzeit keine abgeschlossenen Aufgaben."
+    hint: "Wechsle zum jeweiligen Kursteam, um weitere Ergebnisse zu sehen."

@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod account_opener;
 mod account_session;
 mod active_appearance;
 mod active_locale;
@@ -61,6 +62,7 @@ const WINDOW_WIDTH: f32 = 1240.;
 const WINDOW_HEIGHT: f32 = 820.;
 const WINDOW_MIN_WIDTH: f32 = 640.;
 const WINDOW_MIN_HEIGHT: f32 = 480.;
+const EXTRA_WINDOW_SHIFT: f32 = 28.;
 const ENDPOINT_UNREGISTER_TIMEOUT: Duration = Duration::from_millis(800);
 const SINGLE_INSTANCE_NAME: &str = "rusty-teams";
 
@@ -175,7 +177,23 @@ fn main_window_options(store: &Store, cx: &App) -> WindowOptions {
         min_size,
         cx,
     );
-    options.window_min_size = Some(min_size);
+    name_window(&mut options);
+    options
+}
+
+/// A window beside the main one, moved a little so it does not cover the one before.
+fn extra_window_options(offset: usize, cx: &App) -> WindowOptions {
+    let mut options = views::title_bar::window_options();
+    let mut bounds = Bounds::centered(None, size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), cx);
+    let shift = px(EXTRA_WINDOW_SHIFT * offset as f32);
+    bounds.origin += point(shift, shift);
+    options.window_bounds = Some(WindowBounds::Windowed(bounds));
+    name_window(&mut options);
+    options
+}
+
+fn name_window(options: &mut WindowOptions) {
+    options.window_min_size = Some(size(px(WINDOW_MIN_WIDTH), px(WINDOW_MIN_HEIGHT)));
     options.app_id = Some(
         ::store::account::process()
             .scoped(LINUX_APP_ID)
@@ -184,7 +202,15 @@ fn main_window_options(store: &Store, cx: &App) -> WindowOptions {
     if let Some(titlebar) = options.titlebar.as_mut() {
         titlebar.title = Some(app_base::app_name().into());
     }
-    options
+}
+
+#[cfg(windows)]
+fn sign_in_window_title() -> String {
+    format!(
+        "{} - {}",
+        app_base::app_name(),
+        app_base::ui_locale::tr("auth.sign_in")
+    )
 }
 
 fn main() {
@@ -255,12 +281,13 @@ fn main() {
     app_base::linux_gpu::leave_sleeping_chips_alone();
     let account = store::account::process().clone();
     let mut sign_out_notice = None;
+    let mut relaunched = false;
     if !arguments.demo && arguments.database.is_none() {
         let relaunch_value = std::env::var(updater::RELAUNCH_ENV).ok();
         if let Some(value) = &relaunch_value {
             updater::wait_for_previous_exit(value);
         }
-        let relaunched = relaunch_value.is_some();
+        relaunched = relaunch_value.is_some();
         let command = arguments
             .remote_command
             .as_ref()
@@ -299,24 +326,13 @@ fn main() {
     );
     let user_input = user_activity::UserInput::new();
     #[cfg(windows)]
-    session.start(
-        &arguments,
-        &user_input,
-        format!(
-            "{} - {}",
-            app_base::app_name(),
-            app_base::ui_locale::tr("auth.sign_in")
-        ),
-    );
+    session.start(&arguments, &user_input, sign_in_window_title());
     #[cfg(not(windows))]
     session.start(&arguments, &user_input);
     let mode = session.mode;
-    let presence = session.presence();
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let browser = session.browser();
-
-    #[cfg(target_os = "linux")]
-    let browser_on_exit = browser.clone();
+    let running = account_opener::RunningSessions::default();
+    running.add(&session);
+    let running_on_exit = running.clone();
     let startup_zoom = appearance::load(&store).zoom;
     let platform = zoom::wrap(
         gpui_kit::platform::current_platform(false),
@@ -347,7 +363,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             #[cfg(target_os = "macos")]
-            let browser_on_quit = browser.clone();
+            let running_on_quit = running.clone();
             cx.on_app_quit(move |cx| {
                 // The process ends after this: a call report still waiting for its
                 // diagnostics or for the writer task is written now, or it is lost.
@@ -360,9 +376,7 @@ fn main() {
                 // On macOS `run` never returns (NSApp terminates the process), so the
                 // cleanup after it never runs. Stop the managed Chrome here instead.
                 #[cfg(target_os = "macos")]
-                if let Some(browser) = &browser_on_quit {
-                    browser.stop();
-                }
+                running_on_quit.stop_browsers();
                 updater::exit_after_grace();
                 async {}
             })
@@ -410,12 +424,29 @@ fn main() {
                 agent_direct::install(state.clone(), cx);
             }
             if arguments.demo {
-                demo::start_session(&state, cx);
+                demo::start_account_session(&state, cx);
             }
             if let Some(events) = events {
                 events.forward(state.clone(), cx);
             }
-            loaded_orgs::install(state.clone(), guests, cx);
+            // A session of someone's own database or browser is not this account's.
+            if !arguments.demo && arguments.database.is_none() && arguments.endpoint.is_none() {
+                account_opener::list_account(&state, cx);
+            }
+            let orgs = loaded_orgs::install(state.clone(), guests, cx);
+            let opener = account_opener::AccountOpener::new(&arguments, running);
+            let own_session = arguments.database.is_some() || arguments.endpoint.is_some();
+            // `--account` names the account to show.
+            let named = arguments.account.is_some() && !relaunched;
+            orgs.update(cx, |orgs, cx| {
+                orgs.set_opener(opener);
+                if !arguments.demo && !own_session && !named {
+                    orgs.show_start_account(relaunched, cx);
+                }
+                if !own_session {
+                    orgs.load_others(cx);
+                }
+            });
 
             // The main window decides when to quit (see `main_window`): closing it into
             // the tray leaves the app running without windows.
@@ -454,7 +485,9 @@ fn main() {
             )
             .expect("failed to open window");
             cx.on_window_closed(|cx, closed| {
-                if main_window::note_closed(closed, cx) {
+                let extra = loaded_orgs::note_closed(closed, cx);
+                let more = loaded_orgs::has_extra_windows(cx);
+                if main_window::note_closed(closed, extra, more, cx) {
                     cx.quit();
                 }
             })
@@ -477,11 +510,9 @@ fn main() {
             })
             .detach();
         });
-    presence.on_exit(ENDPOINT_UNREGISTER_TIMEOUT);
+    running_on_exit.unregister_presence(ENDPOINT_UNREGISTER_TIMEOUT);
     #[cfg(target_os = "linux")]
-    if let Some(browser) = browser_on_exit {
-        browser.stop();
-    }
+    running_on_exit.stop_browsers();
     #[cfg(windows)]
     updater::exit_now();
 }

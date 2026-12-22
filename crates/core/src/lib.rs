@@ -124,6 +124,11 @@ pub use card_widgets::{
 pub use card_width::{TargetWidth, WidthClass};
 pub use chat_send::{image_file_name, with_ams_images};
 pub use chat_settings_sync::{store_chat_settings, stored_chat_settings};
+pub use chatsvc::assignments::{
+    ASSIGNMENTS_APP_ID, Assignment, AssignmentDetail, Attachment as AssignmentAttachment, Class,
+    Instructions, RESOURCE as ASSIGNMENTS_RESOURCE, Resource as AssignmentResource,
+    Submission as AssignmentSubmission, WorkTab,
+};
 pub use chatsvc::compose_copilot::{Adjustment as ComposeAdjustment, ComposeAction};
 pub use chatsvc::substrate_search;
 pub use chatsvc::{

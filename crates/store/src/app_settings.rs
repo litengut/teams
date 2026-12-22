@@ -1,6 +1,7 @@
-//! Settings of the app rather than of one org. A guest org's cache keeps its chats and their
-//! state; these keys read and write the home org's cache, so the theme, devices, notifications
-//! and the rest stay the same whichever org the window shows.
+//! Settings of the app rather than of one org or account. Another account's or a guest org's
+//! cache keeps its chats and their state; these keys read and write the cache of the account the
+//! app started with, so the theme, devices, notifications and the rest stay the same whichever
+//! account and org a window shows.
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ const KEYS: &[&str] = &[
     "notify_weekly_pause",
     "prejoin_options",
     "regional.format",
+    "shown_account",
     "startup.open_in_background",
     "translation_languages",
     "translation_languages_at",
@@ -44,7 +46,7 @@ pub(crate) fn is_app_setting(key: &str) -> bool {
 }
 
 impl Store {
-    /// Makes this guest org's cache read and write the app's settings in `home`.
+    /// Makes the cache of this guest org or other account read and write the app's settings in `home`.
     pub fn take_app_settings_from(&self, home: Arc<Store>) {
         let _ = self.app_settings.set(home);
     }

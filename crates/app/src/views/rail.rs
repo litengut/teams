@@ -113,6 +113,30 @@ fn rail_items(
     items
 }
 
+/// Assignments sits after Teams, before Calendar, as Teams pins it for school accounts.
+fn add_assignments(items: &mut Vec<RailItem>) {
+    let at = items
+        .iter()
+        .position(|item| {
+            matches!(
+                item.tab,
+                SidebarTab::Calendar | SidebarTab::Calls | SidebarTab::Agents
+            )
+        })
+        .unwrap_or(items.len());
+    items.insert(
+        at,
+        RailItem {
+            tab: SidebarTab::Assignments,
+            label: tr("assignments.title"),
+            // Teams has no shortcut for it, so the tooltip shows the name alone.
+            shortcut_label: "Open Assignments",
+            icon: IconName::Backpack,
+            badge: RailBadge::None,
+        },
+    );
+}
+
 fn display_label(item: &RailItem) -> String {
     match item.tab {
         SidebarTab::Chats => tr("rail.chat_short"),
@@ -263,6 +287,7 @@ impl Render for RailView {
         let active = self.sidebar.read(cx).tab();
         let activity_unread = self.activity.read(cx).feed().bell_count()
             + crate::agent_api::unseen_proposal_count(cx);
+        let assignments = self.state.read(cx).assignments_available();
         let (unread_chats, channel_dot, calendar, show_channels, calls, show_agents) = {
             let state = self.state.read(cx);
             let caps = state.mode.capabilities();
@@ -280,7 +305,7 @@ impl Render for RailView {
         } else {
             None
         };
-        let items = rail_items(
+        let mut items = rail_items(
             activity_unread,
             unread_chats as usize,
             channel_dot,
@@ -289,6 +314,9 @@ impl Render for RailView {
             calls,
             agents,
         );
+        if assignments {
+            add_assignments(&mut items);
+        }
         v_flex()
             .debug_selector(|| "shell/islands/rail".into())
             .w(px(RAIL_WIDTH))
@@ -305,7 +333,9 @@ impl Render for RailView {
 mod tests {
     use app_base::ui_locale::apply_locale;
 
-    use super::{RailBadge, count_badge_for, display_label, rail_items, tooltip_text};
+    use super::{
+        RailBadge, add_assignments, count_badge_for, display_label, rail_items, tooltip_text,
+    };
     use crate::i18n::tr;
     use crate::views::sidebar::SidebarTab;
 
@@ -327,6 +357,30 @@ mod tests {
                 SidebarTab::Calls
             ]
         );
+    }
+
+    #[test]
+    fn assignments_follow_teams_and_precede_calendar() {
+        let _guard = crate::i18n::locale_test_lock();
+        apply_locale("en");
+        let mut items = rail_items(0, 0, false, true, true, true, Some(0));
+        add_assignments(&mut items);
+        let tabs: Vec<SidebarTab> = items.iter().map(|item| item.tab).collect();
+        assert_eq!(
+            tabs,
+            [
+                SidebarTab::Activity,
+                SidebarTab::Chats,
+                SidebarTab::Channels,
+                SidebarTab::Assignments,
+                SidebarTab::Calendar,
+                SidebarTab::Calls,
+                SidebarTab::Agents
+            ]
+        );
+        let mut chats_only = rail_items(0, 0, false, false, false, false, None);
+        add_assignments(&mut chats_only);
+        assert_eq!(chats_only[2].tab, SidebarTab::Assignments);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use chatsvc::assignments::{Assignment, Assignments, Class, WorkTab};
 use chatsvc::compose_copilot::{ComposeCopilot, ComposeRewrite};
 use chatsvc::copilot::{Copilot, CopilotAsk};
 use chatsvc::sound_settings::{SoundSettings, SoundSettingsClient};
@@ -216,6 +217,19 @@ pub trait Remote {
 
     async fn channel_files_root(&self, _team_id: &str, _channel_id: &str) -> Result<DriveEntry> {
         Err(Error::Unsupported("a channel library"))
+    }
+
+    async fn classes(&self) -> Result<Vec<Class>> {
+        Err(Error::Unsupported("classes"))
+    }
+
+    async fn class_work(
+        &self,
+        _tab: WorkTab,
+        _teacher: bool,
+        _class_id: Option<&str>,
+    ) -> Result<Vec<Assignment>> {
+        Err(Error::Unsupported("assignments"))
     }
 
     async fn channel_tab_web_url(
@@ -1169,6 +1183,21 @@ impl Remote for Graph {
 
     async fn channel_files_root(&self, team_id: &str, channel_id: &str) -> Result<DriveEntry> {
         Ok(Graph::channel_files_root(self, team_id, channel_id).await?)
+    }
+
+    async fn classes(&self) -> Result<Vec<Class>> {
+        Ok(Assignments::new(self.session()).classes().await?)
+    }
+
+    async fn class_work(
+        &self,
+        tab: WorkTab,
+        teacher: bool,
+        class_id: Option<&str>,
+    ) -> Result<Vec<Assignment>> {
+        Ok(Assignments::new(self.session())
+            .work(tab, teacher, class_id)
+            .await?)
     }
 
     async fn channel_tab_web_url(

@@ -448,6 +448,7 @@ app_menu:
   hide: "Hide %{app}"
   hide_others: Hide Others
   show_main_window: Show Main Window
+  new_window: "New Window"
   show_all: Show All
   quit: "Quit %{app}"
   undo: Undo
@@ -1293,6 +1294,9 @@ status_menu:
   view_account: View account
   sign_out: "Sign out"
   switch_account: Switch account
+  add_account: "Add another account"
+  new_window: "New window"
+  this_account: "This account"
   set_status_message: Set status message
   resume_notifications: Resume notifications
   chat_list: Chat list
@@ -2474,7 +2478,6 @@ notice_toast:
   update_failed: "Update failed: %{message}"
 post_card:
   announcement: "Announcement"
-  post: "Post"
   post_in_channel: "Post in channel"
 profile_card:
   audio_call_with: "Start an audio call with %{name}"
@@ -2745,3 +2748,36 @@ errors:
     devtools: "devtools: %{error}"
     parse: "unexpected response: %{error}"
     launch: "launch failed: %{error}"
+
+assignments:
+  instructions: "Instructions"
+  points: "Points"
+  no_points: "No points"
+  my_work: "My work"
+  attach: "Attach"
+  missing: "Not turned in"
+  submitted: "Turned in"
+  turn_in: "Turn in"
+  turn_in_late: "Turn in late"
+  turn_in_failed: "Couldn't turn in your work. Try again."
+  title: "Assignments"
+  loading: "Loading assignments ..."
+  failed: "Couldn't load assignments."
+  not_granted: "Rusty Teams has no permission for this. Open it in Teams."
+  due: "Due %{date} %{time}"
+  open: "Open in Teams"
+  tab:
+    upcoming: "Upcoming"
+    ready_to_grade: "Ready to grade"
+    past_due: "Past due"
+    returned: "Returned"
+    drafts: "Drafts"
+    completed: "Completed"
+  empty:
+    upcoming: "No upcoming assignments right now."
+    ready_to_grade: "No assignments to grade right now."
+    past_due: "No past due assignments right now."
+    returned: "No returned assignments right now."
+    drafts: "No drafts right now."
+    completed: "No completed assignments right now."
+    hint: "Try navigating to the individual class team to check for more results."

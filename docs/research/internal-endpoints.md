@@ -253,3 +253,15 @@ Message list JSON matches the work chatsvc shape (`messagetype`, `content`, `fro
 - Calling: `CHATSVC_REGION` is owned by `signaling.rs` and reused by MT modules; meeting options read and write use two hosts (`teams.microsoft.com` read with `emea//beta`, `teams.cloud.microsoft` write).
 - Token exchange `authsvc/v1.0/authz` appears in two JS assets (`chatsvc/assets/discover_host.js`, `calling/assets/caption_command.js`).
 - Region is hard-coded `emea` in several places (`recap.rs` `DEFAULT_REGION`, calling `CHATSVC_REGION`, flightproxy `api-emea`).
+
+## Teams Assignments
+
+| Host + path | Method | Module | Used for | R/W | Graph? |
+|---|---|---|---|---|---|
+| `assignments.edu.cloud.microsoft/api/v1.0/edu/me/classes` | GET | `crates/chatsvc/src/assignments.rs` | Class names and the user's role in each class | R | Partial. A single Graph primary role cannot describe mixed roles. |
+| `assignments.edu.cloud.microsoft/api/v1.0/edu/me/work` | GET | `crates/chatsvc/src/assignments.rs` | Work across classes, using the Teams tab filters and ordering | R | Partial. Graph's user assignments omit instructions and web links and lack Teams' grading filters. |
+| `assignments.edu.cloud.microsoft/api/v1.0/edu/classes/{id}/assignments` | GET | `crates/chatsvc/src/assignments.rs` | Work for the selected class with the same filters | R | Partial. Graph lacks the Teams submission filters. |
+| `assignments.edu.cloud.microsoft/api/v1.0/edu/classes/{class}/assignments/{assignment}` | GET | `crates/chatsvc/src/assignments/submission.rs` | Details, grading scale, instructions, resources and deadlines | R | Partial. Teams uses its own resource types and submission fields. |
+| Same path with `/submissions` or `/submissions/{submission}` | GET | `crates/chatsvc/src/assignments/submission.rs` | Find the current student's work and its drive folder | R | Partial. The Teams folder reference uses `resourcesFolder.odataid`. |
+| Same submission with `/setUpResourcesFolder` and `/resources` | POST | `crates/chatsvc/src/assignments/submission.rs` | Prepare the work folder and register an uploaded drive item | W | Graph has similar operations with different payloads. File bytes use the existing Graph uploader. |
+| Same submission with `/submit` | POST | `crates/chatsvc/src/assignments/submission.rs` | Turn in individual student work on explicit click | W | Graph has a similar operation. Teams expands the submission resources and outcomes. |

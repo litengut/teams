@@ -11,4 +11,8 @@ pub trait BrowserControl: Send + Sync {
 
     /// Shows the Microsoft sign-in window. `force` may open it again after the user closed it.
     fn open_login_window(&self, force: bool);
+
+    /// Shows the sign-in window for a service with a token of its own, and keeps it open until
+    /// Teams web can get that token: the chat token alone does not mean the service works.
+    fn sign_in_for(&self, resource: &'static str);
 }
