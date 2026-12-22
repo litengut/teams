@@ -5,9 +5,10 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use app_base::presence_link::Unregister;
-use app_base::{accounts, diagnostics, single_instance};
+use app_base::{accounts, diagnostics};
+use app_desktop::single_instance;
 use gpui_kit::*;
+use state::presence_link::Unregister;
 use store::Store;
 use store::account::Account;
 
@@ -15,7 +16,7 @@ use crate::Arguments;
 use crate::account_session::AccountSession;
 use crate::app_state::AppState;
 use crate::loaded_orgs::GuestSetup;
-use crate::views::shell::UserInputHandle;
+use crate::views::app_hooks::UserInputHandle;
 
 /// What the open accounts leave running, for the end of the process.
 #[derive(Clone, Default)]
@@ -138,7 +139,7 @@ impl AccountOpener {
     }
 
     fn claim(&self, account: &Account) -> bool {
-        let name = account.scoped(crate::SINGLE_INSTANCE_NAME).into_owned();
+        let name = account.scoped(crate::single_instance::NAME).into_owned();
         let mut claimed = self
             .claimed
             .lock()
