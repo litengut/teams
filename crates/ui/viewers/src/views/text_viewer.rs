@@ -598,7 +598,7 @@ impl TextViewer {
                             .label(tr("text_viewer.open_in_browser"))
                             .on_click(move |_, window, cx| {
                                 window.close_dialog(cx);
-                                app_base::open_link::open_url(cx, &url);
+                                app_base::open_link::open_url_direct(cx, &url);
                             }),
                     )
                     .child(

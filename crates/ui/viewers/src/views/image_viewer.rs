@@ -1100,7 +1100,7 @@ impl ImageViewer {
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.stop_propagation();
                                 cx.emit(ImageViewerEvent::Close);
-                                app_base::open_link::open_url(cx, &url);
+                                app_base::open_link::open_url_direct(cx, &url);
                             })),
                     )
                     .child(

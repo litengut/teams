@@ -111,6 +111,7 @@ impl DemoLibrary {
             modified_by: Some(AUTHORS[id.len() % AUTHORS.len()].to_owned()),
             child_count,
             download_url: None,
+            is_onenote_package: false,
         }
     }
 

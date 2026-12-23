@@ -290,7 +290,7 @@ impl AppState {
                 let url = key.open_url.clone();
                 let browser =
                     NoticeAction::new(&tr("text_viewer.open_in_browser"), move |_, cx| {
-                        app_base::open_link::open_url(cx, &url)
+                        app_base::open_link::open_url_direct(cx, &url)
                     });
                 let text = tr_with("text_viewer.failed", &[("detail", detail.as_str())]);
                 self.raise_notice(text, Some(browser), cx);

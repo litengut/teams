@@ -154,20 +154,27 @@ fn copy_link(url: &str, cx: &mut App) {
 }
 
 fn open_link(url: &str, cx: &mut App) {
+    let Some(target) = app_base::open_link::resolve_for_open(url) else {
+        app_base::open_link::open_url_direct(cx, url);
+        return;
+    };
     if let Some(handle) = cx.try_global::<crate::app_state::AppHandle>() {
-        let text = opening_link_text(url);
+        let text = opening_link_text(&target);
         let browser = crate::external_browser::load(&handle.0.read(cx).store);
         handle
             .0
             .clone()
             .update(cx, |state, cx| state.raise_notice(text, None, cx));
-        crate::external_browser::open_url_for_browser(cx, &browser, url);
+        crate::external_browser::open_resolved_url_for_browser(cx, &browser, &target);
         return;
     }
-    app_base::open_link::open_url(cx, url);
+    app_base::open_link::open_url_direct(cx, &target);
 }
 
 fn opening_link_text(url: &str) -> String {
+    if url.starts_with("nox://") {
+        return tr_with("shell.opening_host", &[("host", "Nox")]);
+    }
     let host = url
         .split_once("://")
         .map_or(url, |(_, rest)| rest)

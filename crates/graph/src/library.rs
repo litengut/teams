@@ -20,6 +20,7 @@ pub struct DriveEntry {
     pub modified_by: Option<String>,
     pub child_count: Option<u64>,
     pub download_url: Option<String>,
+    pub is_onenote_package: bool,
 }
 
 impl DriveEntry {
@@ -53,9 +54,16 @@ struct RawEntry {
     last_modified_date_time: Option<DateTime<Utc>>,
     last_modified_by: Option<RawActor>,
     folder: Option<RawFolder>,
+    package: Option<RawPackage>,
     #[serde(default, rename = "@microsoft.graph.downloadUrl")]
     download_url: Option<String>,
     parent_reference: Option<RawParent>,
+}
+
+#[derive(Deserialize)]
+struct RawPackage {
+    #[serde(rename = "type")]
+    kind: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +112,10 @@ impl From<RawEntry> for DriveEntry {
             modified_by,
             child_count: raw.folder.map(|folder| folder.child_count),
             download_url: raw.download_url.filter(|url| !url.is_empty()),
+            is_onenote_package: raw
+                .package
+                .and_then(|package| package.kind)
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("oneNote")),
         }
     }
 }
@@ -232,5 +244,26 @@ mod tests {
         let url = urls::folder_children("b!d", "01ABC");
         assert!(url.ends_with("/children?$top=200"));
         assert!(!url.contains("$select"));
+    }
+
+    #[test]
+    fn onenote_packages_are_marked() {
+        let parsed = page(json!({"value": [
+            {
+                "id": "nb1",
+                "name": "Class Notebook",
+                "webUrl": "https://x/Class%20Notebook",
+                "folder": {"childCount": 2},
+                "package": {"type": "oneNote"}
+            },
+            {
+                "id": "f1",
+                "name": "Regular Folder",
+                "webUrl": "https://x/Regular",
+                "folder": {"childCount": 1}
+            }
+        ]}));
+        assert!(parsed.items[0].is_onenote_package);
+        assert!(!parsed.items[1].is_onenote_package);
     }
 }

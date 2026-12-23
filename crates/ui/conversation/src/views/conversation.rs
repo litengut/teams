@@ -627,6 +627,19 @@ impl ConversationView {
         if card.open_url.is_empty() {
             return false;
         }
+        if (app_base::nox::is_onenote_file_name(&card.name)
+            || app_base::nox::is_onenote_url(&card.open_url))
+            && app_base::nox::open_onenote(
+                cx,
+                &app_base::nox::OneNoteTarget {
+                    url: Some(&card.open_url),
+                    title: Some(&card.name),
+                    ..Default::default()
+                },
+            )
+        {
+            return true;
+        }
         if card.kind.is_document() && downloads::opens_in_default_app(FilePath::new(&card.name)) {
             self.open_document(card, source, message_key, cx);
             return true;
@@ -3326,6 +3339,7 @@ mod tests {
                 modified_by: Some("Mara Lindqvist".into()),
                 child_count: None,
                 download_url: None,
+                is_onenote_package: false,
             }]);
         });
         let open = |cx: &mut TestAppContext, name: &str, message_key: &str| {

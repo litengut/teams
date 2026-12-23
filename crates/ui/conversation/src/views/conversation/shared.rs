@@ -31,6 +31,28 @@ use crate::views::shared_tab::{
 const LIBRARY_KEY: &str = "library";
 const NEW_FOLDER_PLACEHOLDER: &str = "conversation.shared.folder_name";
 const ITEM_SCAN_LIMIT: usize = 5000;
+const ONENOTE_APP_ID: &str = "0d820ecd-def2-4297-adad-78056cde7c78";
+
+fn open_tab_url(tab: &ChannelTabRecord, url: &str, cx: &mut App) {
+    let is_onenote = tab.definition_id.eq_ignore_ascii_case(ONENOTE_APP_ID)
+        || app_base::nox::is_onenote_url(url);
+    if is_onenote && app_base::nox::open_onenote(cx, &onenote_tab_target(&tab.name, url)) {
+        return;
+    }
+    app_base::open_link::open_url_direct(cx, url);
+}
+
+/// People rename tabs, so the label stands in for the notebook's name only when the URL names nothing.
+fn onenote_tab_target<'a>(label: &'a str, url: &'a str) -> app_base::nox::OneNoteTarget<'a> {
+    let by_url = app_base::nox::OneNoteTarget {
+        url: Some(url),
+        ..Default::default()
+    };
+    let title = app_base::nox::build_open_url(&by_url)
+        .is_none()
+        .then_some(label);
+    app_base::nox::OneNoteTarget { title, ..by_url }
+}
 
 pub(super) struct SharedState {
     scope: SharedScope,
@@ -223,7 +245,7 @@ impl ConversationView {
         }
         let resolved = self.tab_links.get(&tab.tab_id).map(String::as_str);
         match tab_action(&tab, resolved) {
-            TabAction::Browser(url) => app_base::open_link::open_url(cx, &url),
+            TabAction::Browser(url) => open_tab_url(&tab, &url, cx),
             TabAction::ResolveLink => self.resolve_tab_link(tab, channel_id, cx),
         }
     }
@@ -238,10 +260,10 @@ impl ConversationView {
         let state = self.app.read(cx);
         let engine = state.engine.clone().filter(|_| !state.mode.demo);
         let Some(engine) = engine else {
-            app_base::open_link::open_url(cx, &fallback);
+            open_tab_url(&tab, &fallback, cx);
             return;
         };
-        let tab_id = tab.tab_id;
+        let tab_id = tab.tab_id.clone();
         let lookup = {
             let tab_id = tab_id.clone();
             runtime::spawn(async move { engine.channel_tab_web_url(&channel_id, &tab_id).await })
@@ -256,7 +278,7 @@ impl ConversationView {
                     }
                     None => fallback,
                 };
-                app_base::open_link::open_url(cx, &target);
+                open_tab_url(&tab, &target, cx);
             })
             .ok();
         })
@@ -439,6 +461,23 @@ impl ConversationView {
                 let Some(entry) = self.library_entry(index) else {
                     return;
                 };
+                let is_onenote = entry.is_onenote_package
+                    || (!entry.is_folder()
+                        && (app_base::nox::is_onenote_file_name(&entry.name)
+                            || app_base::nox::is_onenote_url(&entry.web_url)));
+                if is_onenote
+                    && !entry.web_url.is_empty()
+                    && app_base::nox::open_onenote(
+                        cx,
+                        &app_base::nox::OneNoteTarget {
+                            url: Some(&entry.web_url),
+                            title: Some(&entry.name),
+                            ..Default::default()
+                        },
+                    )
+                {
+                    return;
+                }
                 if entry.is_folder() {
                     if let Some(path) = self.shared.path.as_mut() {
                         path.enter(&entry);
@@ -459,7 +498,7 @@ impl ConversationView {
             }
             SharedCommand::OpenInBrowser(index) => {
                 if let Some(entry) = self.library_entry(index) {
-                    app_base::open_link::open_url(cx, &entry.web_url);
+                    app_base::open_link::open_url_direct(cx, &entry.web_url);
                 }
             }
             SharedCommand::Download(index) => {
@@ -812,7 +851,7 @@ impl ConversationView {
 
 #[cfg(test)]
 mod tests {
-    use super::{DriveEntry, Listing, SharedState, sorted_entries};
+    use super::{DriveEntry, Listing, SharedState, onenote_tab_target, sorted_entries};
     use crate::demo_library::DemoLibrary;
 
     fn library() -> SharedState {
@@ -822,6 +861,18 @@ mod tests {
             listing: Listing::Ready(sorted_entries(demo.children(&root.id))),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_onenote_tab_label_counts_only_when_the_url_names_nothing() {
+        let notebook = "https://contoso.sharepoint.com/sites/T/SiteAssets/Team%20Notebook";
+        assert_eq!(onenote_tab_target("Notes", notebook).title, None);
+        let viewer = "https://contoso.sharepoint.com/sites/T/_layouts/15/Doc.aspx?sourcedoc=1";
+        assert_eq!(onenote_tab_target("Notes", viewer).title, Some("Notes"));
+        // The fallback link to the tab itself stays out of Nox, whatever the label says.
+        let tab = "https://teams.microsoft.com/l/channel/19%3Ac/tab%3A%3At1?groupId=g";
+        let target = onenote_tab_target("Notes", tab);
+        assert_eq!(app_base::nox::build_open_url(&target), None);
     }
 
     #[test]

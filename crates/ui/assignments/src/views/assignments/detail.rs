@@ -190,6 +190,9 @@ impl DetailView {
         self.error = None;
         cx.notify();
         let web_file = resource.resource.sharepoint_link();
+        let is_onenote = resource.resource.is_onenote()
+            || app_base::nox::is_onenote_file_name(&resource.resource.display_name);
+        let title = resource.resource.display_name.clone();
         let request = runtime::spawn(async move {
             use crate::downloads::{PartFile, downloads_directory};
             let web_link = resource.resource.sharepoint_link();
@@ -232,23 +235,57 @@ impl DetailView {
                         }
                     }
                     Ok(Ok(Opened::Link(web, client))) => {
-                        if let Some(link) = client
-                            .filter(|u| has_handler(u) && app_base::open_link::is_openable_url(u))
+                        let opens_in_nox = (client.is_some() || web.is_some())
+                            && (is_onenote
+                                || client.as_deref().is_some_and(app_base::nox::is_onenote_url)
+                                || web.as_deref().is_some_and(app_base::nox::is_onenote_url));
+                        if opens_in_nox
+                            && app_base::nox::open_onenote(
+                                cx,
+                                &app_base::nox::OneNoteTarget {
+                                    url: client.as_deref().or(web.as_deref()),
+                                    web_url: client.as_deref().and(web.as_deref()),
+                                    title: Some(&title),
+                                    ..Default::default()
+                                },
+                            )
+                        {
+                            // Opened directly inside Nox.
+                        } else if let Some(link) = client
+                            .filter(|u| {
+                                app_base::open_link::has_url_handler(u)
+                                    && app_base::open_link::is_openable_url(u)
+                            })
                             .or(web)
                             .or_else(|| this.item.teams_link())
                         {
-                            app_base::open_link::open_url(cx, &link);
+                            app_base::open_link::open_url_direct(cx, &link);
                         } else {
                             this.error = Some(DetailError::Message(tr("assignments.failed")));
                         }
                     }
                     Ok(Err(err)) => {
                         let reason = AppState::assignment_error("attachment", &err);
+                        let is_sharepoint_file = web_file.is_some();
                         let web = web_file.or_else(|| this.item.teams_link());
                         match (reason, web) {
-                            // The app may not read it, the browser can.
+                            // The app may not read it, the browser (or Nox) can.
                             (AssignmentError::NotGranted, Some(url)) => {
-                                app_base::open_link::open_url(cx, &url)
+                                if is_sharepoint_file
+                                    && (is_onenote || app_base::nox::is_onenote_url(&url))
+                                    && app_base::nox::open_onenote(
+                                        cx,
+                                        &app_base::nox::OneNoteTarget {
+                                            url: Some(&url),
+                                            title: Some(&title),
+                                            ..Default::default()
+                                        },
+                                    )
+                                {
+                                    // Opened directly inside Nox.
+                                } else {
+                                    app_base::open_link::open_url_direct(cx, &url);
+                                }
                             }
                             (AssignmentError::SignIn, _) => this.error = Some(DetailError::SignIn),
                             _ => this.error = Some(DetailError::Message(tr(reason.text()))),
@@ -497,22 +534,6 @@ fn label(key: &str) -> Div {
 enum Opened {
     Local(std::path::PathBuf),
     Link(Option<String>, Option<String>),
-}
-
-#[cfg(target_os = "macos")]
-fn has_handler(raw: &str) -> bool {
-    use objc2_app_kit::NSWorkspace;
-    use objc2_foundation::{NSString, NSURL};
-    NSURL::URLWithString(&NSString::from_str(raw)).is_some_and(|url| {
-        NSWorkspace::sharedWorkspace()
-            .URLForApplicationToOpenURL(&url)
-            .is_some()
-    })
-}
-
-#[cfg(not(target_os = "macos"))]
-fn has_handler(_: &str) -> bool {
-    false
 }
 
 fn resource_icon(resource: &AssignmentResource) -> impl IntoElement {

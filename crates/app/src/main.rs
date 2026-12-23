@@ -410,6 +410,7 @@ fn main() {
             })
             .detach();
             theme::load_fonts(cx);
+            app_base::open_link::prepare_url_handlers();
             active_appearance::install(&store, cx);
             active_appearance::watch_theme_files(cx);
             #[cfg(target_os = "linux")]

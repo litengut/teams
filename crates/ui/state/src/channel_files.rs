@@ -263,6 +263,7 @@ mod tests {
             modified_by: None,
             child_count,
             download_url: None,
+            is_onenote_package: false,
         }
     }
 
