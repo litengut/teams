@@ -33,17 +33,9 @@ const NEW_FOLDER_PLACEHOLDER: &str = "conversation.shared.folder_name";
 const ITEM_SCAN_LIMIT: usize = 5000;
 const ONENOTE_APP_ID: &str = "0d820ecd-def2-4297-adad-78056cde7c78";
 
-fn is_teams_deep_link(raw: &str) -> bool {
-    let lower = raw.trim().to_ascii_lowercase();
-    lower.starts_with("https://teams.microsoft.com/")
-        || lower.starts_with("https://teams.live.com/")
-        || lower.starts_with("https://teams.cloud.microsoft/")
-}
-
 fn open_tab_url(tab: &ChannelTabRecord, url: &str, cx: &mut App) {
-    let is_onenote = !is_teams_deep_link(url)
-        && (tab.definition_id.eq_ignore_ascii_case(ONENOTE_APP_ID)
-            || app_base::nox::is_onenote_url(url));
+    let is_onenote = tab.definition_id.eq_ignore_ascii_case(ONENOTE_APP_ID)
+        || app_base::nox::is_onenote_url(url);
     if is_onenote && app_base::nox::open_onenote(cx, &onenote_tab_target(&tab.name, url)) {
         return;
     }
@@ -877,6 +869,10 @@ mod tests {
         assert_eq!(onenote_tab_target("Notes", notebook).title, None);
         let viewer = "https://contoso.sharepoint.com/sites/T/_layouts/15/Doc.aspx?sourcedoc=1";
         assert_eq!(onenote_tab_target("Notes", viewer).title, Some("Notes"));
+        // The fallback link to the tab itself stays out of Nox, whatever the label says.
+        let tab = "https://teams.microsoft.com/l/channel/19%3Ac/tab%3A%3At1?groupId=g";
+        let target = onenote_tab_target("Notes", tab);
+        assert_eq!(app_base::nox::build_open_url(&target), None);
     }
 
     #[test]
