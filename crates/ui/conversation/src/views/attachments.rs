@@ -332,6 +332,7 @@ fn file_view(
 ) -> AnyElement {
     let badge = file_badge(card.kind, FILE_BADGE_SIZE);
     let url = card.open_url.clone();
+    let name = card.name.clone();
     let preview_file = actions.map(|actions| actions.preview.clone());
     let state = actions
         .and_then(|actions| actions.states.get(index))
@@ -404,7 +405,21 @@ fn file_view(
                 .as_ref()
                 .is_some_and(|preview| preview(index, window, cx))
             {
-                app_base::open_link::open_url(cx, &url)
+                if !url.is_empty()
+                    && (app_base::nox::is_onenote_file_name(&name)
+                        || app_base::nox::is_onenote_url(&url))
+                    && app_base::nox::open_onenote(
+                        cx,
+                        &app_base::nox::OneNoteTarget {
+                            url: Some(&url),
+                            title: Some(&name),
+                            ..Default::default()
+                        },
+                    )
+                {
+                    return;
+                }
+                app_base::open_link::open_url_direct(cx, &url)
             }
         })
         .into_any_element()

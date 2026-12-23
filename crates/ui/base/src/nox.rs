@@ -24,7 +24,7 @@ pub fn is_installed() -> bool {
     crate::open_link::has_url_handler(NOX_PROBE_URL)
 }
 
-/// True when `name` has a OneNote file extension (`.one` or `.onetoc2`).
+/// True when `name` has a OneNote file extension (`.one` or `.onetoc2`) with a non-empty stem.
 pub fn is_onenote_file_name(name: &str) -> bool {
     strip_onenote_extension(name).is_some()
 }
@@ -32,7 +32,10 @@ pub fn is_onenote_file_name(name: &str) -> bool {
 /// True when `raw` points to a OneNote notebook, section or page.
 pub fn is_onenote_url(raw: &str) -> bool {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.contains('\\') {
+    if trimmed.is_empty()
+        || trimmed.contains('\\')
+        || trimmed.bytes().any(|byte| byte.is_ascii_control())
+    {
         return false;
     }
     if let Some(inner) = strip_onenote_scheme(trimmed) {
@@ -50,23 +53,32 @@ pub fn is_onenote_url(raw: &str) -> bool {
         return false;
     }
     if host == "onenote.com" || host.ends_with(".onenote.com") {
-        return true;
+        return !is_non_notebook_onenote_site_path(url.path());
     }
     let raw_path = url.path().to_ascii_lowercase();
+    if host == "1drv.ms" && raw_path.starts_with("/o/") {
+        return true;
+    }
     if raw_path.contains("/:o:/")
         || raw_path.contains("/_layouts/15/onenote.aspx")
-        || raw_path.ends_with(".one")
-        || raw_path.ends_with(".onetoc2")
+        || raw_path.contains("/_layouts/onenote.aspx")
     {
         return true;
     }
-    let decoded_path = decode_utf8(url.path()).to_ascii_lowercase();
-    if decoded_path.ends_with(".one") || decoded_path.ends_with(".onetoc2") {
+    if let Some(last) = url.path_segments().and_then(|mut s| s.next_back())
+        && is_onenote_file_name(&decode_utf8(last))
+    {
         return true;
     }
+    let is_microsoft_doc_host = host == "onedrive.live.com"
+        || host.ends_with(".sharepoint.com")
+        || host.ends_with(".sharepoint-df.com");
     url.query_pairs().any(|(key, value)| {
         if key.eq_ignore_ascii_case("file") {
             return is_onenote_file_name(&value);
+        }
+        if key.eq_ignore_ascii_case("app") && is_microsoft_doc_host {
+            return value.trim().eq_ignore_ascii_case("onenote");
         }
         if key.eq_ignore_ascii_case("wd") {
             let hints = extract_wd_target(&value);
@@ -74,6 +86,14 @@ pub fn is_onenote_url(raw: &str) -> bool {
         }
         false
     })
+}
+
+fn is_non_notebook_onenote_site_path(path: &str) -> bool {
+    let trimmed = path.trim_end_matches('/').to_ascii_lowercase();
+    matches!(
+        trimmed.as_str(),
+        "" | "/download" | "/signin" | "/hrd" | "/about" | "/features" | "/pricing"
+    )
 }
 
 /// Validates a `nox://onenote/open?...` URL so `open_link` accepts only safe Nox deep links.
@@ -84,6 +104,7 @@ pub(crate) fn is_valid_nox_url(url: &Url) -> bool {
         || !url.username().is_empty()
         || url.password().is_some()
         || url.port().is_some()
+        || url.fragment().is_some()
         || url.as_str().contains('\\')
         || url.as_str().len() > MAX_URL_LEN
     {
@@ -91,15 +112,22 @@ pub(crate) fn is_valid_nox_url(url: &Url) -> bool {
     }
     let mut has_target = false;
     for (key, value) in url.query_pairs() {
+        if !matches!(
+            key.as_ref(),
+            "url" | "webUrl" | "pageId" | "title" | "section"
+        ) {
+            return false;
+        }
+        if value.contains('\\') || value.bytes().any(|byte| byte.is_ascii_control()) {
+            return false;
+        }
         let trimmed = value.trim();
-        if key.eq_ignore_ascii_case("url") || key.eq_ignore_ascii_case("weburl") {
+        if matches!(key.as_ref(), "url" | "webUrl") {
             if safe_https_url(trimmed).is_none() {
                 return false;
             }
             has_target = true;
-        } else if (key.eq_ignore_ascii_case("pageid") || key.eq_ignore_ascii_case("title"))
-            && !trimmed.is_empty()
-        {
+        } else if matches!(key.as_ref(), "pageId" | "title") && !trimmed.is_empty() {
             has_target = true;
         }
     }
@@ -108,6 +136,8 @@ pub(crate) fn is_valid_nox_url(url: &Url) -> bool {
 
 /// Builds a `nox://onenote/open?...` URL from a OneNote target and any hints embedded in its URLs.
 pub fn build_open_url(target: &OneNoteTarget<'_>) -> Option<String> {
+    let had_url_input = target.url.is_some_and(|raw| !raw.trim().is_empty())
+        || target.web_url.is_some_and(|raw| !raw.trim().is_empty());
     let primary = target
         .url
         .and_then(|raw| safe_https_url(strip_onenote_scheme(raw.trim()).unwrap_or(raw.trim())));
@@ -118,6 +148,9 @@ pub fn build_open_url(target: &OneNoteTarget<'_>) -> Option<String> {
         (None, Some(web)) => (Some(web), None),
         (None, None) => (None, None),
     };
+    if had_url_input && primary_url.is_none() {
+        return None;
+    }
 
     let mut hints = ExtractedHints::default();
     if let Some(url) = &primary_url {
@@ -131,7 +164,8 @@ pub fn build_open_url(target: &OneNoteTarget<'_>) -> Option<String> {
         .title
         .map(str::trim)
         .filter(|value| !value.is_empty());
-    let title_stem = raw_title.and_then(strip_onenote_extension);
+    let title_file_stem = raw_title.and_then(strip_onenote_extension);
+    let title_section_stem = raw_title.and_then(strip_section_extension);
 
     let page_id = target
         .page_id
@@ -145,10 +179,10 @@ pub fn build_open_url(target: &OneNoteTarget<'_>) -> Option<String> {
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .or(hints.section)
-        .or_else(|| title_stem.map(str::to_owned));
+        .or_else(|| title_section_stem.map(str::to_owned));
     let title = match raw_title {
-        Some(value) if title_stem.is_none() => Some(value.to_owned()),
-        _ => hints.title.or_else(|| title_stem.map(str::to_owned)),
+        Some(value) if title_file_stem.is_none() => Some(value.to_owned()),
+        _ => hints.title.or_else(|| title_file_stem.map(str::to_owned)),
     };
 
     if primary_url.is_none() && web_url.is_none() && page_id.is_none() && title.is_none() {
@@ -186,7 +220,7 @@ pub fn open_onenote(cx: &mut App, target: &OneNoteTarget<'_>) -> bool {
     let Some(nox_url) = build_open_url(target) else {
         return false;
     };
-    crate::open_link::open_url(cx, &nox_url);
+    crate::open_link::open_url_direct(cx, &nox_url);
     true
 }
 
@@ -221,7 +255,7 @@ fn extract_hints(url: &Url) -> ExtractedHints {
             hints.merge(extract_wd_target(&value));
         } else if key.eq_ignore_ascii_case("file")
             && hints.section.is_none()
-            && let Some(stem) = strip_onenote_extension(&value)
+            && let Some(stem) = strip_section_extension(&value)
         {
             hints.section = Some(stem.to_owned());
         }
@@ -259,33 +293,34 @@ fn extract_fragment_hints(fragment: &str) -> ExtractedHints {
 fn extract_wd_target(wd: &str) -> ExtractedHints {
     let mut hints = ExtractedHints::default();
     let trimmed = wd.trim();
-    let Some(rest) = trimmed
-        .strip_prefix("target(")
-        .or_else(|| {
-            trimmed
-                .get(..7)
-                .filter(|prefix| prefix.eq_ignore_ascii_case("target("))
-                .map(|_| &trimmed[7..])
-        })
-    else {
+    let Some(rest) = trimmed.strip_prefix("target(").or_else(|| {
+        trimmed
+            .as_bytes()
+            .get(..7)
+            .filter(|prefix| prefix.eq_ignore_ascii_case(b"target("))
+            .map(|_| &trimmed[7..])
+    }) else {
         return hints;
     };
     let inner = rest.strip_suffix(')').unwrap_or(rest);
+    let mut saw_section = false;
     for segment in inner.split('/') {
         let Some((name, id_part)) = segment.split_once('|') else {
             continue;
         };
         let name = decode_utf8(name).trim().to_owned();
-        if let Some(stem) = strip_onenote_extension(&name) {
-            if hints.section.is_none() {
-                hints.section = Some(stem.to_owned());
-            }
-        } else {
-            if !name.is_empty() && hints.title.is_none() {
+        if let Some(stem) = strip_section_extension(&name) {
+            hints.section = Some(stem.to_owned());
+            saw_section = true;
+            // Any earlier segment was a section group, not the page.
+            hints.title = None;
+            hints.page_id = None;
+        } else if saw_section || hints.section.is_none() {
+            if !name.is_empty() {
                 hints.title = Some(name);
             }
-            if hints.page_id.is_none() {
-                hints.page_id = extract_uuid(id_part);
+            if let Some(id) = extract_uuid(id_part) {
+                hints.page_id = Some(id);
             }
         }
     }
@@ -296,7 +331,7 @@ fn extract_path_section(url: &Url) -> Option<String> {
     let segments = url.path_segments()?;
     for segment in segments.rev() {
         let decoded = decode_utf8(segment);
-        if let Some(stem) = strip_onenote_extension(&decoded) {
+        if let Some(stem) = strip_section_extension(&decoded) {
             return Some(stem.to_owned());
         }
     }
@@ -304,26 +339,33 @@ fn extract_path_section(url: &Url) -> Option<String> {
 }
 
 fn strip_onenote_scheme(raw: &str) -> Option<&str> {
-    raw.get(..8)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("onenote:"))
+    raw.as_bytes()
+        .get(..8)
+        .filter(|prefix| prefix.eq_ignore_ascii_case(b"onenote:"))
         .map(|_| &raw[8..])
+}
+
+fn strip_section_extension(name: &str) -> Option<&str> {
+    strip_suffix_ignore_ascii_case(name.trim(), ".one")
 }
 
 fn strip_onenote_extension(name: &str) -> Option<&str> {
     let trimmed = name.trim();
-    for suffix in [".one", ".onetoc2"] {
-        if trimmed.len() > suffix.len()
-            && trimmed[trimmed.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
-        {
-            let stem = trimmed[..trimmed.len() - suffix.len()].trim();
-            return (!stem.is_empty()).then_some(stem);
-        }
+    strip_suffix_ignore_ascii_case(trimmed, ".one")
+        .or_else(|| strip_suffix_ignore_ascii_case(trimmed, ".onetoc2"))
+}
+
+fn strip_suffix_ignore_ascii_case<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
+    let split = text.len().checked_sub(suffix.len())?;
+    if split == 0 || !text.as_bytes()[split..].eq_ignore_ascii_case(suffix.as_bytes()) {
+        return None;
     }
-    None
+    let stem = text[..split].trim();
+    (!stem.is_empty()).then_some(stem)
 }
 
 fn safe_https_url(raw: &str) -> Option<Url> {
-    if raw.contains('\\') {
+    if raw.contains('\\') || raw.bytes().any(|byte| byte.is_ascii_control()) {
         return None;
     }
     let parsed = Url::parse(raw).ok()?;
@@ -341,7 +383,8 @@ fn decode_utf8(raw: &str) -> String {
     while index < bytes.len() {
         if bytes[index] == b'%'
             && index + 2 < bytes.len()
-            && let (Some(high), Some(low)) = (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+            && let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
         {
             decoded.push((high << 4) | low);
             index += 3;
@@ -408,9 +451,12 @@ mod tests {
             "https://contoso.sharepoint.com/sites/Math/Homework.one?web=1",
             "https://contoso.sharepoint.com/sites/Math/Open%20Notebook.onetoc2",
             "https://contoso.sharepoint.com/:o:/s/Math/Eabc123?e=xyz",
+            "https://1drv.ms/o/s!AbCdEfGhIjKl",
+            "https://onedrive.live.com/edit.aspx?resid=123&app=OneNote",
             "https://www.onenote.com/notebooks/abc",
             "https://onenote.com/classnotebook",
             "https://contoso.sharepoint.com/sites/Math/_layouts/15/OneNote.aspx?id=1",
+            "https://contoso.sharepoint.com/sites/Math/_layouts/OneNote.aspx?id=1",
             "https://contoso.sharepoint.com/sites/Math/_layouts/15/Doc.aspx?sourcedoc=%7B1%7D&wd=target(Homework.one%7Caaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee%2FWeek%203%7C12345678-9abc-4def-b012-3456789abcde%2F)",
             "https://contoso.sharepoint.com/sites/Math/_layouts/15/WopiFrame.aspx?file=Notes.one",
         ] {
@@ -421,13 +467,17 @@ mod tests {
             "https://contoso.sharepoint.com/sites/Math/Report.docx",
             "https://contoso.sharepoint.com/sites/Math/OneNote/Syllabus.pdf",
             "https://example.com/onenote/tips",
+            "https://example.com/.one",
+            "https://www.onenote.com/",
+            "https://www.onenote.com/download",
+            "https://www.onenote.com/signin",
             "https://contoso.sharepoint.com/:w:/s/Math/Eabc123",
             "https://contoso.sharepoint.com/sites/Math/_layouts/15/Doc.aspx?sourcedoc=%7B1%7D",
             "https://graph.microsoft.com/v1.0/sites/s/onenote/pages/p",
             "https://example.com/some-one-page",
             "onenote:\\\\203.0.113.5\\share\\n.one",
             "onenote:file:///C:/n.one",
-            "nox://onenote/open?url=https%3A%2F%2Fonenote.com",
+            "nox://onenote/open?url=https%3A%2F%2Fonenote.com%2Fnotebooks%2F1",
             "mailto:someone@onenote.com",
         ] {
             assert!(!is_onenote_url(url), "expected non-OneNote URL: {url}");
@@ -462,8 +512,8 @@ mod tests {
     }
 
     #[test]
-    fn builds_nox_url_from_sharepoint_wd_target_link() {
-        let url = "https://school.sharepoint.com/sites/Math/_layouts/15/Doc.aspx?sourcedoc=%7B1%7D&wd=target(Group%2FHomework.one%7Caaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee%2FPage%20A%7C12345678-9abc-4def-b012-3456789abcde%2F)";
+    fn builds_nox_url_from_sharepoint_wd_target_with_section_group() {
+        let url = "https://school.sharepoint.com/sites/Math/_layouts/15/Doc.aspx?sourcedoc=%7B1%7D&wd=target(Group%7Cbbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee%2FHomework.one%7Caaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee%2FPage%20A%7C12345678-9abc-4def-b012-3456789abcde%2F)";
         let built = build_open_url(&OneNoteTarget {
             url: Some(url),
             ..Default::default()
@@ -480,9 +530,11 @@ mod tests {
     }
 
     #[test]
-    fn strips_one_extension_for_section_and_title_on_file_cards() {
+    fn strips_one_extension_for_section_and_keeps_onetoc2_out_of_section() {
         let built = build_open_url(&OneNoteTarget {
-            url: Some("https://school.sharepoint.com/sites/Physics/Shared%20Documents/Lecture%204.one"),
+            url: Some(
+                "https://school.sharepoint.com/sites/Physics/Shared%20Documents/Lecture%204.one",
+            ),
             title: Some("Lecture 4.one"),
             ..Default::default()
         })
@@ -490,6 +542,31 @@ mod tests {
         let params = query_map(&built);
         assert_eq!(params.get("section").map(String::as_str), Some("Lecture 4"));
         assert_eq!(params.get("title").map(String::as_str), Some("Lecture 4"));
+
+        let toc = build_open_url(&OneNoteTarget {
+            url: Some("https://school.sharepoint.com/sites/Physics/Open%20Notebook.onetoc2"),
+            title: Some("Open Notebook.onetoc2"),
+            ..Default::default()
+        })
+        .unwrap();
+        let toc_params = query_map(&toc);
+        assert_eq!(toc_params.get("section"), None);
+        assert_eq!(
+            toc_params.get("title").map(String::as_str),
+            Some("Open Notebook")
+        );
+    }
+
+    #[test]
+    fn returns_none_when_given_non_https_url_instead_of_dropping_it() {
+        assert_eq!(
+            build_open_url(&OneNoteTarget {
+                url: Some("http://intranet.example/Notes.one"),
+                title: Some("Notes.one"),
+                ..Default::default()
+            }),
+            None
+        );
     }
 
     #[test]
@@ -501,10 +578,14 @@ mod tests {
             "nox://onenote/open?url=file%3A%2F%2F%2Fetc%2Fpasswd",
             "nox://onenote/open?url=http%3A%2F%2Fexample.com%2Fa.one",
             "nox://onenote/open?url=https%3A%2F%2Fuser%3Apass%40example.com%2Fa.one",
+            "nox://onenote/open?url=https%3A%2F%2Fexample.com%0D%0A%2Fa.one",
             "nox://onenote/open?webUrl=javascript%3Aalert(1)",
             "nox://user@onenote/open?title=Hi",
             "nox://onenote:8080/open?title=Hi",
             "nox://onenote/open?title=\\\\203.0.113.5\\s",
+            "nox://onenote/open?title=%5C%5C203.0.113.5%5Cs",
+            "nox://onenote/open?title=Hi&extra=file:///etc/passwd",
+            "nox://onenote/open?title=Hi#fragment",
         ] {
             let parsed = Url::parse(raw);
             assert!(
@@ -515,10 +596,14 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_onenote_file_names() {
+    fn recognizes_onenote_file_names_including_multibyte_utf8() {
         assert!(is_onenote_file_name("Homework.one"));
         assert!(is_onenote_file_name("Homework.ONE"));
         assert!(is_onenote_file_name("Open Notebook.onetoc2"));
+        assert!(is_onenote_file_name("日本語.one"));
+        assert!(!is_onenote_file_name("日本語"));
+        assert!(!is_onenote_file_name("Résumé.md"));
+        assert!(!is_onenote_file_name("Übung"));
         assert!(!is_onenote_file_name(".one"));
         assert!(!is_onenote_file_name("notes.docx"));
         assert!(!is_onenote_file_name("one"));

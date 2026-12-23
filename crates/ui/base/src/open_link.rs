@@ -68,19 +68,29 @@ pub fn resolve_for_open(raw: &str) -> Option<String> {
 
 fn resolve_for_open_with(raw: &str, nox_installed: impl FnOnce() -> bool) -> Option<String> {
     let url = openable_url(raw)?;
-    if crate::nox::is_onenote_url(&url) && nox_installed() {
-        if let Some(nox_url) = crate::nox::build_open_url(&crate::nox::OneNoteTarget {
+    if crate::nox::is_onenote_url(&url)
+        && nox_installed()
+        && let Some(nox_url) = crate::nox::build_open_url(&crate::nox::OneNoteTarget {
             url: Some(&url),
             ..Default::default()
-        }) {
-            return Some(nox_url);
-        }
+        })
+    {
+        return Some(nox_url);
     }
     Some(url)
 }
 
 pub fn open_url(cx: &mut App, raw: &str) {
     match resolve_for_open(raw) {
+        Some(url) => cx.open_url(&url),
+        None => crate::diagnostics::record(format!("refused to open a link: {}", scheme_of(raw))),
+    }
+}
+
+/// Validates and opens `raw` directly without rewriting OneNote URLs to Nox. Use for explicit
+/// "Open in browser" actions or URLs that have already been resolved.
+pub fn open_url_direct(cx: &mut App, raw: &str) {
+    match openable_url(raw) {
         Some(url) => cx.open_url(&url),
         None => crate::diagnostics::record(format!("refused to open a link: {}", scheme_of(raw))),
     }
@@ -171,9 +181,9 @@ fn has_xdg_mime_handler_in(
                     continue;
                 }
                 if active_section
-                    && trimmed
-                        .strip_prefix(&prefix)
-                        .is_some_and(|rest| !rest.trim().is_empty())
+                    && trimmed.strip_prefix(&prefix).is_some_and(|rest| {
+                        rest.split(';').any(|entry| !entry.trim().is_empty())
+                    })
                 {
                     return true;
                 }
@@ -220,7 +230,7 @@ fn has_xdg_mime_handler_in(
 #[cfg(windows)]
 fn has_scheme_handler(_raw: &str, scheme: &str) -> bool {
     use windows::Win32::System::Registry::{
-        HKEY_CLASSES_ROOT, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+        HKEY_CLASSES_ROOT, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
     };
     use windows::core::PCWSTR;
     let wide = |text: &str| -> Vec<u16> {
@@ -229,6 +239,7 @@ fn has_scheme_handler(_raw: &str, scheme: &str) -> bool {
     let root_key = wide(scheme);
     let url_protocol = wide("URL Protocol");
     let command_key = wide(&format!("{scheme}\\shell\\open\\command"));
+    let mut command_size: u32 = 0;
     unsafe {
         RegGetValueW(
             HKEY_CLASSES_ROOT,
@@ -244,12 +255,13 @@ fn has_scheme_handler(_raw: &str, scheme: &str) -> bool {
                 HKEY_CLASSES_ROOT,
                 PCWSTR(command_key.as_ptr()),
                 PCWSTR::null(),
-                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
                 None,
                 None,
-                None,
+                Some(&mut command_size),
             )
             .is_ok()
+            && command_size > size_of::<u16>() as u32
     }
 }
 

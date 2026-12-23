@@ -56,26 +56,31 @@ pub fn open_url(cx: &mut App, store: &Store, url: &str) {
 /// Open `url` using a pre-loaded browser choice — useful when the store is not
 /// available at the call site (e.g. from a global link handler).
 pub fn open_url_for_browser(cx: &mut App, browser: &ExternalBrowser, url: &str) {
-    let Some(url) = app_base::open_link::resolve_for_open(url) else {
-        app_base::open_link::open_url(cx, url);
+    let Some(resolved) = app_base::open_link::resolve_for_open(url) else {
+        app_base::open_link::open_url_direct(cx, url);
         return;
     };
-    let url = url.as_str();
+    open_resolved_url_for_browser(cx, browser, &resolved);
+}
+
+/// Opens a URL that was already validated and resolved via `open_link::resolve_for_open`,
+/// avoiding duplicate OS handler probes.
+pub fn open_resolved_url_for_browser(cx: &mut App, browser: &ExternalBrowser, url: &str) {
     // Only web URLs go to the chosen browser; other schemes (mailto:, tel:,
-    // msteams:, ms-word:, etc.) must stay with the system so they open the
-    // right native handler.
+    // msteams:, ms-word:, nox:, etc.) must stay with the system so they open
+    // the right native handler.
     if !url.starts_with("https://") && !url.starts_with("http://") {
-        app_base::open_link::open_url(cx, url);
+        app_base::open_link::open_url_direct(cx, url);
         return;
     }
     match browser {
-        ExternalBrowser::System => app_base::open_link::open_url(cx, url),
+        ExternalBrowser::System => app_base::open_link::open_url_direct(cx, url),
         ExternalBrowser::Program(program) => {
             let known = available_choices()
                 .iter()
                 .any(|choice| choice.id == *program);
             if !known || launch_program(program, url).is_err() {
-                app_base::open_link::open_url(cx, url);
+                app_base::open_link::open_url_direct(cx, url);
             }
         }
     }

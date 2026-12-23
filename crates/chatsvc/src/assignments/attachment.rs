@@ -67,7 +67,14 @@ impl WorkFile {
     }
 
     pub fn is_onenote(&self) -> bool {
-        self.page_url.is_some()
+        let name_is_onenote = {
+            let trimmed = self.display_name.trim().as_bytes();
+            (trimmed.len() > 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case(b".one"))
+                || (trimmed.len() > 8
+                    && trimmed[trimmed.len() - 8..].eq_ignore_ascii_case(b".onetoc2"))
+        };
+        name_is_onenote
+            || self.page_url.is_some()
             || self.section_url.is_some()
             || self
                 .kind
@@ -79,7 +86,9 @@ impl WorkFile {
                     || lower.contains("/onenote/")
                     || lower.contains("/:o:/")
                     || https(raw).is_some_and(|url| {
-                        url.path().to_ascii_lowercase().ends_with(".one")
+                        let path = url.path().to_ascii_lowercase();
+                        path.ends_with(".one")
+                            || path.ends_with(".onetoc2")
                             || url
                                 .host_str()
                                 .is_some_and(|h| h == "onenote.com" || h.ends_with(".onenote.com"))

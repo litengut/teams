@@ -190,7 +190,8 @@ impl DetailView {
         self.error = None;
         cx.notify();
         let web_file = resource.resource.sharepoint_link();
-        let is_onenote = resource.resource.is_onenote();
+        let is_onenote = resource.resource.is_onenote()
+            || app_base::nox::is_onenote_file_name(&resource.resource.display_name);
         let title = resource.resource.display_name.clone();
         let request = runtime::spawn(async move {
             use crate::downloads::{PartFile, downloads_directory};
@@ -234,11 +235,12 @@ impl DetailView {
                         }
                     }
                     Ok(Ok(Opened::Link(web, client))) => {
-                        let opens_in_nox = is_onenote
-                            || client
-                                .as_deref()
-                                .is_some_and(app_base::nox::is_onenote_url)
-                            || web.as_deref().is_some_and(app_base::nox::is_onenote_url);
+                        let opens_in_nox = (client.is_some() || web.is_some())
+                            && (is_onenote
+                                || client
+                                    .as_deref()
+                                    .is_some_and(app_base::nox::is_onenote_url)
+                                || web.as_deref().is_some_and(app_base::nox::is_onenote_url));
                         if opens_in_nox
                             && app_base::nox::open_onenote(
                                 cx,
@@ -259,19 +261,21 @@ impl DetailView {
                             .or(web)
                             .or_else(|| this.item.teams_link())
                         {
-                            app_base::open_link::open_url(cx, &link);
+                            app_base::open_link::open_url_direct(cx, &link);
                         } else {
                             this.error = Some(DetailError::Message(tr("assignments.failed")));
                         }
                     }
                     Ok(Err(err)) => {
                         let reason = AppState::assignment_error("attachment", &err);
+                        let is_sharepoint_file = web_file.is_some();
                         let web = web_file.or_else(|| this.item.teams_link());
                         match (reason, web) {
                             // The app may not read it, the browser (or Nox) can.
                             (AssignmentError::NotGranted, Some(url)) => {
-                                if !is_onenote
-                                    || !app_base::nox::open_onenote(
+                                if is_sharepoint_file
+                                    && (is_onenote || app_base::nox::is_onenote_url(&url))
+                                    && app_base::nox::open_onenote(
                                         cx,
                                         &app_base::nox::OneNoteTarget {
                                             url: Some(&url),
@@ -280,7 +284,9 @@ impl DetailView {
                                         },
                                     )
                                 {
-                                    app_base::open_link::open_url(cx, &url);
+                                    // Opened directly inside Nox.
+                                } else {
+                                    app_base::open_link::open_url_direct(cx, &url);
                                 }
                             }
                             (AssignmentError::SignIn, _) => this.error = Some(DetailError::SignIn),

@@ -103,6 +103,7 @@ fn shared_entry(item: &Value) -> Option<DriveEntry> {
         download_url: None,
         is_onenote_package: remote
             .get("package")
+            .or_else(|| item.get("package"))
             .and_then(|package| package["type"].as_str())
             .is_some_and(|kind| kind.eq_ignore_ascii_case("oneNote")),
     })

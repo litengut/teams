@@ -33,9 +33,17 @@ const NEW_FOLDER_PLACEHOLDER: &str = "conversation.shared.folder_name";
 const ITEM_SCAN_LIMIT: usize = 5000;
 const ONENOTE_APP_ID: &str = "0d820ecd-def2-4297-adad-78056cde7c78";
 
+fn is_teams_deep_link(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    lower.starts_with("https://teams.microsoft.com/")
+        || lower.starts_with("https://teams.live.com/")
+        || lower.starts_with("https://teams.cloud.microsoft/")
+}
+
 fn open_tab_url(tab: &ChannelTabRecord, url: &str, cx: &mut App) {
-    if (tab.definition_id.eq_ignore_ascii_case(ONENOTE_APP_ID)
-        || app_base::nox::is_onenote_url(url))
+    if !is_teams_deep_link(url)
+        && (tab.definition_id.eq_ignore_ascii_case(ONENOTE_APP_ID)
+            || app_base::nox::is_onenote_url(url))
         && app_base::nox::open_onenote(
             cx,
             &app_base::nox::OneNoteTarget {
@@ -47,7 +55,7 @@ fn open_tab_url(tab: &ChannelTabRecord, url: &str, cx: &mut App) {
     {
         return;
     }
-    app_base::open_link::open_url(cx, url);
+    app_base::open_link::open_url_direct(cx, url);
 }
 
 pub(super) struct SharedState {
@@ -494,7 +502,7 @@ impl ConversationView {
             }
             SharedCommand::OpenInBrowser(index) => {
                 if let Some(entry) = self.library_entry(index) {
-                    app_base::open_link::open_url(cx, &entry.web_url);
+                    app_base::open_link::open_url_direct(cx, &entry.web_url);
                 }
             }
             SharedCommand::Download(index) => {
