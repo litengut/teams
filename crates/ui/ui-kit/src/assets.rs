@@ -8,7 +8,7 @@ macro_rules! symbols {
     };
 }
 
-const SYMBOLS: [(&str, &[u8]); 213] = symbols![
+const SYMBOLS: [(&str, &[u8]); 214] = symbols![
     "account_circle",
     "add",
     "alarm",
@@ -79,6 +79,7 @@ const SYMBOLS: [(&str, &[u8]); 213] = symbols![
     "edit_note",
     "error",
     "event",
+    "eyeglasses",
     "favorite",
     "filter_alt",
     "filter_none",
@@ -224,7 +225,7 @@ const SYMBOLS: [(&str, &[u8]); 213] = symbols![
     "zoom_out",
 ];
 
-const LUCIDE_AS_MATERIAL: [(&str, &str); 160] = [
+const LUCIDE_AS_MATERIAL: [(&str, &str); 161] = [
     ("icons/alarm-clock.svg", "symbols/alarm.svg"),
     ("icons/app-window.svg", "symbols/web_asset.svg"),
     ("icons/arrow-down.svg", "symbols/arrow_downward.svg"),
@@ -299,6 +300,7 @@ const LUCIDE_AS_MATERIAL: [(&str, &str); 160] = [
     ("icons/frame.svg", "symbols/crop_free.svg"),
     ("icons/funnel.svg", "symbols/filter_alt.svg"),
     ("icons/gift.svg", "symbols/redeem.svg"),
+    ("icons/glasses.svg", "symbols/eyeglasses.svg"),
     ("icons/globe.svg", "symbols/language.svg"),
     ("icons/hand.svg", "symbols/back_hand.svg"),
     ("icons/hash.svg", "symbols/tag.svg"),

@@ -4,7 +4,7 @@ date: 2026-12-22
 superseded-by:
 ---
 
-# ADR 0062: Accounts switch in one window
+# ADR 0081: Accounts switch in one window
 
 ## Context
 

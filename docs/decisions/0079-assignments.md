@@ -4,7 +4,7 @@ date: 2026-12-21
 superseded-by:
 ---
 
-# ADR 0060 — Preload assignments and attach student work in Rusty Teams
+# ADR 0079 — Preload assignments and attach student work in Rusty Teams
 
 ## Context
 

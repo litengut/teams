@@ -4,7 +4,7 @@ date: 2026-12-22
 superseded-by:
 ---
 
-# ADR 0061: Documents open in the system's default app
+# ADR 0080: Documents open in the system's default app
 
 ## Context
 

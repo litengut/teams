@@ -117,6 +117,7 @@ impl ConversationView {
         let me = directory.me.as_ref();
         let mut lead: Option<AnyElement> = None;
         let mut subline = String::new();
+        let mut subline_device_icon: Option<&'static str> = None;
         let mut stack: Option<AnyElement> = None;
         let mut rename: Option<AnyElement> = None;
         let mut names_title: Option<Div> = None;
@@ -176,6 +177,12 @@ impl ConversationView {
                         );
                         subline = match (user_id, presence) {
                             (Some(id), Some(presence)) => {
+                                subline_device_icon = match directory.device_type(id) {
+                                    Some("Web") => Some("icons/app-window.svg"),
+                                    Some("Desktop") => Some("icons/monitor.svg"),
+                                    Some("Mobile") => Some("icons/smartphone.svg"),
+                                    _ => None,
+                                };
                                 directory.status_label(id, presence).to_owned()
                             }
                             _ => String::new(),
@@ -308,6 +315,7 @@ impl ConversationView {
         };
         if let Some(note) = channel_note {
             subline = note;
+            subline_device_icon = None;
         }
         let call_controls = if self.pinned && !self.popped_out {
             Vec::new()
@@ -318,14 +326,17 @@ impl ConversationView {
         let loading_window = current.window_request.is_some();
         if sync.failed {
             subline = tr("conversation.header.not_up_to_date");
+            subline_device_icon = None;
         } else if loading_window {
             subline = tr("conversation.header.loading_message");
+            subline_device_icon = None;
         } else if sync.shown_at.is_some() {
             subline = if sync.slow {
                 tr("conversation.header.taking_longer")
             } else {
                 tr("conversation.header.loading_messages")
             };
+            subline_device_icon = None;
         }
         let draggable = self.popped_out && cfg!(target_os = "linux");
         let overflow = self.header_overflows();
@@ -417,9 +428,20 @@ impl ConversationView {
                     )
                     .when(!subline.is_empty(), |column| {
                         column.child(
-                            div()
+                            h_flex()
+                                .gap(px(4.))
+                                .items_center()
                                 .text_size(px(12.))
                                 .text_color(theme::text_muted())
+                                .when_some(subline_device_icon, |row, icon| {
+                                    row.child(
+                                        gpui::svg()
+                                            .path(icon)
+                                            .size(px(12.))
+                                            .flex_none()
+                                            .text_color(theme::text_muted()),
+                                    )
+                                })
                                 .child(subline),
                         )
                     }),
