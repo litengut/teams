@@ -85,5 +85,6 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0079](0079-assignments.md) | Preload assignments and attach student work in Rusty Teams |
 | [0080](0080-documents-open-in-the-default-app.md) | Documents open in the system's default app |
 | [0081](0081-accounts-switch-in-one-window.md) | Accounts switch in one window |
+| [0082](0082-onenote-items-open-in-nox.md) | OneNote items open in Nox when it is installed |
 
 Records `0001` to `0021` are the decisions already shipped. `0024` to `0031` and `0033` are proposed. `0027` supersedes `0006`. `0041` is proposed to supersede `0017`. `0032` replaces the "no rename" line of `0013`. `0042` extends `0022` to macOS. `0059` stops the idle managed browser after parking. `0081` replaces the one-process part of `0030`. `0045` changes how `0003` talks to a Chromium browser. `0046` replaces the device track processing of `0027`. `0053` is proposed to supersede `0036`. `0001` follows Daniel's call-window note in `GUARDRAILS.md`. `0025` and `0031` are proposed for [#169](https://github.com/danieldaeschle/rusty-teams/issues/169).

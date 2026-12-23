@@ -41,21 +41,25 @@ fn is_teams_deep_link(raw: &str) -> bool {
 }
 
 fn open_tab_url(tab: &ChannelTabRecord, url: &str, cx: &mut App) {
-    if !is_teams_deep_link(url)
+    let is_onenote = !is_teams_deep_link(url)
         && (tab.definition_id.eq_ignore_ascii_case(ONENOTE_APP_ID)
-            || app_base::nox::is_onenote_url(url))
-        && app_base::nox::open_onenote(
-            cx,
-            &app_base::nox::OneNoteTarget {
-                url: Some(url),
-                title: Some(&tab.name),
-                ..Default::default()
-            },
-        )
-    {
+            || app_base::nox::is_onenote_url(url));
+    if is_onenote && app_base::nox::open_onenote(cx, &onenote_tab_target(&tab.name, url)) {
         return;
     }
     app_base::open_link::open_url_direct(cx, url);
+}
+
+/// People rename tabs, so the label stands in for the notebook's name only when the URL names nothing.
+fn onenote_tab_target<'a>(label: &'a str, url: &'a str) -> app_base::nox::OneNoteTarget<'a> {
+    let by_url = app_base::nox::OneNoteTarget {
+        url: Some(url),
+        ..Default::default()
+    };
+    let title = app_base::nox::build_open_url(&by_url)
+        .is_none()
+        .then_some(label);
+    app_base::nox::OneNoteTarget { title, ..by_url }
 }
 
 pub(super) struct SharedState {
@@ -855,7 +859,7 @@ impl ConversationView {
 
 #[cfg(test)]
 mod tests {
-    use super::{DriveEntry, Listing, SharedState, sorted_entries};
+    use super::{DriveEntry, Listing, SharedState, onenote_tab_target, sorted_entries};
     use crate::demo_library::DemoLibrary;
 
     fn library() -> SharedState {
@@ -865,6 +869,14 @@ mod tests {
             listing: Listing::Ready(sorted_entries(demo.children(&root.id))),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_onenote_tab_label_counts_only_when_the_url_names_nothing() {
+        let notebook = "https://contoso.sharepoint.com/sites/T/SiteAssets/Team%20Notebook";
+        assert_eq!(onenote_tab_target("Notes", notebook).title, None);
+        let viewer = "https://contoso.sharepoint.com/sites/T/_layouts/15/Doc.aspx?sourcedoc=1";
+        assert_eq!(onenote_tab_target("Notes", viewer).title, Some("Notes"));
     }
 
     #[test]

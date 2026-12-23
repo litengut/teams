@@ -44,15 +44,11 @@ pub fn is_onenote_url(raw: &str) -> bool {
     let Some(url) = safe_https_url(trimmed) else {
         return false;
     };
-    let host = url
-        .host_str()
-        .unwrap_or_default()
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
+    let host = host_of(&url);
     if host == "graph.microsoft.com" {
         return false;
     }
-    if host == "onenote.com" || host.ends_with(".onenote.com") {
+    if is_onenote_site(&url) {
         return !is_non_notebook_onenote_site_path(url.path());
     }
     let raw_path = url.path().to_ascii_lowercase();
@@ -70,9 +66,7 @@ pub fn is_onenote_url(raw: &str) -> bool {
     {
         return true;
     }
-    let is_microsoft_doc_host = host == "onedrive.live.com"
-        || host.ends_with(".sharepoint.com")
-        || host.ends_with(".sharepoint-df.com");
+    let is_microsoft_doc_host = host == "onedrive.live.com" || is_sharepoint(&url);
     url.query_pairs().any(|(key, value)| {
         if key.eq_ignore_ascii_case("file") {
             return is_onenote_file_name(&value);
@@ -86,6 +80,49 @@ pub fn is_onenote_url(raw: &str) -> bool {
         }
         false
     })
+}
+
+fn host_of(url: &Url) -> String {
+    url.host_str()
+        .unwrap_or_default()
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn is_sharepoint(url: &Url) -> bool {
+    let host = host_of(url);
+    host.ends_with(".sharepoint.com") || host.ends_with(".sharepoint-df.com")
+}
+
+fn is_onenote_site(url: &Url) -> bool {
+    let host = host_of(url);
+    host == "onenote.com" || host.ends_with(".onenote.com")
+}
+
+/// True when the path, or the `id` of a library page, leads to a folder below a SharePoint site:
+/// a notebook is one. Sharing links (`/:o:/…`), site roots and pages are not folders.
+fn names_sharepoint_folder(url: &Url) -> bool {
+    let is_folder = |path: &str| {
+        let lower = path.to_ascii_lowercase();
+        let parts: Vec<_> = lower.split('/').filter(|part| !part.is_empty()).collect();
+        let below_site = match parts.first() {
+            Some(&("sites" | "teams" | "personal")) => parts.len() > 2,
+            Some(first) => parts.len() > 1 && !first.starts_with(':'),
+            None => false,
+        };
+        below_site
+            && !parts
+                .iter()
+                .any(|part| matches!(*part, "_layouts" | "_api" | "_vti_bin" | "forms"))
+            && !parts
+                .last()
+                .is_some_and(|last| last.ends_with(".aspx") || last.ends_with(".onetoc2"))
+    };
+    is_sharepoint(url)
+        && (is_folder(&decode_utf8(url.path()))
+            || url.query_pairs().any(|(key, value)| {
+                key.eq_ignore_ascii_case("id") && value.starts_with('/') && is_folder(&value)
+            }))
 }
 
 fn is_non_notebook_onenote_site_path(path: &str) -> bool {
@@ -135,6 +172,8 @@ pub(crate) fn is_valid_nox_url(url: &Url) -> bool {
 }
 
 /// Builds a `nox://onenote/open?...` URL from a OneNote target and any hints embedded in its URLs.
+/// `None` when Nox could not find the item: it knows synced SharePoint notebooks by page id, path
+/// and name, and resolves no sharing links. Such an item belongs in the browser.
 pub fn build_open_url(target: &OneNoteTarget<'_>) -> Option<String> {
     let had_url_input = target.url.is_some_and(|raw| !raw.trim().is_empty())
         || target.web_url.is_some_and(|raw| !raw.trim().is_empty());
@@ -185,7 +224,18 @@ pub fn build_open_url(target: &OneNoteTarget<'_>) -> Option<String> {
         _ => hints.title.or_else(|| title_file_stem.map(str::to_owned)),
     };
 
-    if primary_url.is_none() && web_url.is_none() && page_id.is_none() && title.is_none() {
+    let urls = || primary_url.iter().chain(&web_url);
+    if had_url_input
+        && !urls().any(is_sharepoint)
+        && !(page_id.is_some() && urls().any(is_onenote_site))
+    {
+        return None;
+    }
+    if page_id.is_none()
+        && title.is_none()
+        && section.is_none()
+        && !urls().any(names_sharepoint_folder)
+    {
         return None;
     }
 
@@ -214,12 +264,12 @@ pub fn build_open_url(target: &OneNoteTarget<'_>) -> Option<String> {
 
 /// Opens `target` in Nox if Nox is installed on this machine. Returns `true` when dispatched.
 pub fn open_onenote(cx: &mut App, target: &OneNoteTarget<'_>) -> bool {
-    if !is_installed() {
-        return false;
-    }
     let Some(nox_url) = build_open_url(target) else {
         return false;
     };
+    if !is_installed() {
+        return false;
+    }
     crate::open_link::open_url_direct(cx, &nox_url);
     true
 }
@@ -555,6 +605,45 @@ mod tests {
             toc_params.get("title").map(String::as_str),
             Some("Open Notebook")
         );
+    }
+
+    #[test]
+    fn leaves_links_that_nox_cannot_find_to_the_browser() {
+        let build = |url, title| {
+            build_open_url(&OneNoteTarget {
+                url: Some(url),
+                title,
+                ..Default::default()
+            })
+        };
+        for url in [
+            "https://contoso.sharepoint.com/:o:/s/Math/Eabc123?e=xyz",
+            "https://contoso.sharepoint.com/sites/Math/_layouts/15/Doc.aspx?sourcedoc=%7B1%7D",
+            "https://contoso.sharepoint.com/sites/Math/Open%20Notebook.onetoc2",
+            "https://contoso.sharepoint.com/sites/Math",
+        ] {
+            assert_eq!(build(url, None), None, "{url}");
+            assert!(build(url, Some("Homework")).is_some(), "{url}");
+        }
+        // Not SharePoint: a name could match an unrelated page there.
+        for url in [
+            "https://1drv.ms/o/s!AbCdEfGhIjKl",
+            "https://onedrive.live.com/edit.aspx?resid=123&app=OneNote",
+            "https://www.onenote.com/notebooks/abc",
+            "https://onenote.com/classnotebook",
+            "https://example.com/Notes.one",
+        ] {
+            assert_eq!(build(url, None), None, "{url}");
+            assert_eq!(build(url, Some("Homework")), None, "{url}");
+        }
+        for url in [
+            "https://contoso.sharepoint.com/sites/Math/SiteAssets/Class%20Notebook",
+            "https://contoso.sharepoint.com/sites/Math/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FMath%2FShared%20Documents%2FClass%20Notebook",
+            "https://contoso.sharepoint.com/sites/Math/Homework.one",
+            "https://www.onenote.com/notebooks/abc#Week%203&page-id={12345678-9ABC-4DEF-B012-3456789ABCDE}&end",
+        ] {
+            assert!(build(url, None).is_some(), "{url}");
+        }
     }
 
     #[test]

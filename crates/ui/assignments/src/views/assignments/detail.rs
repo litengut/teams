@@ -237,9 +237,7 @@ impl DetailView {
                     Ok(Ok(Opened::Link(web, client))) => {
                         let opens_in_nox = (client.is_some() || web.is_some())
                             && (is_onenote
-                                || client
-                                    .as_deref()
-                                    .is_some_and(app_base::nox::is_onenote_url)
+                                || client.as_deref().is_some_and(app_base::nox::is_onenote_url)
                                 || web.as_deref().is_some_and(app_base::nox::is_onenote_url));
                         if opens_in_nox
                             && app_base::nox::open_onenote(

@@ -60,7 +60,7 @@ pub fn is_openable_url(raw: &str) -> bool {
     openable_url(raw).is_some()
 }
 
-/// Validates `raw` and, when it is a OneNote URL and Nox is installed, rewrites it to a
+/// Validates `raw` and, when it is a OneNote URL Nox can find and Nox is installed, rewrites it to a
 /// `nox://onenote/open` deep link.
 pub fn resolve_for_open(raw: &str) -> Option<String> {
     resolve_for_open_with(raw, crate::nox::is_installed)
@@ -69,11 +69,11 @@ pub fn resolve_for_open(raw: &str) -> Option<String> {
 fn resolve_for_open_with(raw: &str, nox_installed: impl FnOnce() -> bool) -> Option<String> {
     let url = openable_url(raw)?;
     if crate::nox::is_onenote_url(&url)
-        && nox_installed()
         && let Some(nox_url) = crate::nox::build_open_url(&crate::nox::OneNoteTarget {
             url: Some(&url),
             ..Default::default()
         })
+        && nox_installed()
     {
         return Some(nox_url);
     }
@@ -124,9 +124,82 @@ fn has_scheme_handler(raw: &str, _scheme: &str) -> bool {
     })
 }
 
+/// Looks up the handlers a click may ask for, so the answer is there before the first one.
+pub fn prepare_url_handlers() {
+    // Only Linux has to run a program for it.
+    #[cfg(target_os = "linux")]
+    for scheme in [crate::nox::SCHEME, "onenote"] {
+        SCHEME_HANDLERS.answer(scheme);
+    }
+}
+
+#[cfg(target_os = "linux")]
+static SCHEME_HANDLERS: std::sync::LazyLock<SchemeHandlers> =
+    std::sync::LazyLock::new(|| SchemeHandlers::new(probe_scheme_handler));
+
+/// Never waits: `xdg-mime` runs in the background and its last answer counts. Until the first one
+/// is there, no handler is known.
 #[cfg(target_os = "linux")]
 fn has_scheme_handler(_raw: &str, scheme: &str) -> bool {
-    let mime = format!("x-scheme-handler/{}", scheme.to_ascii_lowercase());
+    SCHEME_HANDLERS.answer(&scheme.to_ascii_lowercase())
+}
+
+#[cfg(target_os = "linux")]
+struct SchemeHandlers {
+    probe: fn(&str) -> bool,
+    known: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, KnownHandler>>>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct KnownHandler {
+    present: bool,
+    checked: Option<std::time::Instant>,
+    checking: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl SchemeHandlers {
+    /// An older answer still counts, but the next click gets a new one.
+    const FRESH: std::time::Duration = std::time::Duration::from_secs(10);
+
+    fn new(probe: fn(&str) -> bool) -> Self {
+        Self {
+            probe,
+            known: Default::default(),
+        }
+    }
+
+    fn answer(&self, scheme: &str) -> bool {
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = known.entry(scheme.to_owned()).or_default();
+        let present = entry.present;
+        if entry.checking || entry.checked.is_some_and(|at| at.elapsed() < Self::FRESH) {
+            return present;
+        }
+        let (probe, answers, name) = (self.probe, self.known.clone(), scheme.to_owned());
+        entry.checking = std::thread::Builder::new()
+            .name("scheme-handler".into())
+            .spawn(move || {
+                let present = probe(&name);
+                let checked = Some(std::time::Instant::now());
+                answers.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                    name,
+                    KnownHandler {
+                        present,
+                        checked,
+                        checking: false,
+                    },
+                );
+            })
+            .is_ok();
+        present
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn probe_scheme_handler(scheme: &str) -> bool {
+    let mime = format!("x-scheme-handler/{scheme}");
     match std::process::Command::new("xdg-mime")
         .args(["query", "default", &mime])
         .stdin(std::process::Stdio::null())
@@ -134,9 +207,7 @@ fn has_scheme_handler(_raw: &str, scheme: &str) -> bool {
         .output()
     {
         Ok(output) => output.status.success() && !output.stdout.trim_ascii().is_empty(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            has_xdg_mime_handler(&mime)
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => has_xdg_mime_handler(&mime),
         Err(_) => false,
     }
 }
@@ -181,9 +252,9 @@ fn has_xdg_mime_handler_in(
                     continue;
                 }
                 if active_section
-                    && trimmed.strip_prefix(&prefix).is_some_and(|rest| {
-                        rest.split(';').any(|entry| !entry.trim().is_empty())
-                    })
+                    && trimmed
+                        .strip_prefix(&prefix)
+                        .is_some_and(|rest| rest.split(';').any(|entry| !entry.trim().is_empty()))
                 {
                     return true;
                 }
@@ -233,9 +304,7 @@ fn has_scheme_handler(_raw: &str, scheme: &str) -> bool {
         HKEY_CLASSES_ROOT, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
     };
     use windows::core::PCWSTR;
-    let wide = |text: &str| -> Vec<u16> {
-        text.encode_utf16().chain(std::iter::once(0)).collect()
-    };
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).collect() };
     let root_key = wide(scheme);
     let url_protocol = wide("URL Protocol");
     let command_key = wide(&format!("{scheme}\\shell\\open\\command"));
@@ -336,10 +405,7 @@ mod tests {
     #[test]
     fn resolve_for_open_redirects_onenote_urls_only_when_nox_is_installed() {
         let url = "https://contoso.sharepoint.com/sites/Math/Notes.one";
-        assert_eq!(
-            resolve_for_open_with(url, || false).as_deref(),
-            Some(url)
-        );
+        assert_eq!(resolve_for_open_with(url, || false).as_deref(), Some(url));
         let rewritten = resolve_for_open_with(url, || true).unwrap();
         assert!(rewritten.starts_with("nox://onenote/open?"));
         // Already-rewritten Nox URLs pass through without re-checking installation.
@@ -355,6 +421,33 @@ mod tests {
             .as_deref(),
             Some("https://contoso.sharepoint.com/sites/Math/Doc.docx")
         );
+        // A sharing link says nothing Nox could look up, so the browser opens it.
+        let share = "https://contoso.sharepoint.com/:o:/s/Math/Eabc123?e=xyz";
+        assert_eq!(
+            resolve_for_open_with(share, || true).as_deref(),
+            Some(share)
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn looking_up_a_handler_never_waits_for_the_probe() {
+        use std::time::{Duration, Instant};
+        static RELEASE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let held = RELEASE.lock().unwrap();
+        let handlers = SchemeHandlers::new(|scheme| {
+            drop(RELEASE.lock());
+            scheme == "nox"
+        });
+        // The probe hangs: a click gets "no handler" at once and the browser opens.
+        assert!(!handlers.answer("nox"));
+        assert!(!handlers.answer("nox"));
+        drop(held);
+        let start = Instant::now();
+        while !handlers.answer("nox") {
+            assert!(start.elapsed() < Duration::from_secs(10), "no answer");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[cfg(target_os = "linux")]

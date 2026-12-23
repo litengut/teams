@@ -386,8 +386,6 @@ impl DownloadsDialog {
             }
             DownloadState::Saved(path) => {
                 let open_path = path.clone();
-                let open_url = entry.key.open_url.clone();
-                let entry_name = entry.name.clone();
                 let reveal_path = path.clone();
                 h_flex()
                     .flex_none()
@@ -396,23 +394,7 @@ impl DownloadsDialog {
                         format!("downloads-open-{index}"),
                         IconName::ExternalLink,
                         tr("common.open"),
-                        move |_, _, cx| {
-                            if !open_url.is_empty()
-                                && (app_base::nox::is_onenote_file_name(&entry_name)
-                                    || app_base::nox::is_onenote_url(&open_url))
-                                && app_base::nox::open_onenote(
-                                    cx,
-                                    &app_base::nox::OneNoteTarget {
-                                        url: Some(&open_url),
-                                        title: Some(&entry_name),
-                                        ..Default::default()
-                                    },
-                                )
-                            {
-                                return;
-                            }
-                            open_download(&open_path, cx);
-                        },
+                        move |_, _, cx| open_download(&open_path, cx),
                     ))
                     .child(action_button(
                         format!("downloads-reveal-{index}"),
