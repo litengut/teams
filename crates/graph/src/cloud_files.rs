@@ -101,6 +101,10 @@ fn shared_entry(item: &Value) -> Option<DriveEntry> {
             .get("folder")
             .map(|folder| folder["childCount"].as_u64().unwrap_or(0)),
         download_url: None,
+        is_onenote_package: remote
+            .get("package")
+            .and_then(|package| package["type"].as_str())
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("oneNote")),
     })
 }
 

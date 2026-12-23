@@ -25,6 +25,7 @@ pub mod linux_mic_mute;
 #[cfg(locales_from_disk)]
 mod locale_catalogs;
 pub mod native_dumps;
+pub mod nox;
 pub mod open_link;
 pub mod orgs;
 pub mod regional;

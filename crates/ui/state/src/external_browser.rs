@@ -56,7 +56,7 @@ pub fn open_url(cx: &mut App, store: &Store, url: &str) {
 /// Open `url` using a pre-loaded browser choice — useful when the store is not
 /// available at the call site (e.g. from a global link handler).
 pub fn open_url_for_browser(cx: &mut App, browser: &ExternalBrowser, url: &str) {
-    let Some(url) = app_base::open_link::openable_url(url) else {
+    let Some(url) = app_base::open_link::resolve_for_open(url) else {
         app_base::open_link::open_url(cx, url);
         return;
     };

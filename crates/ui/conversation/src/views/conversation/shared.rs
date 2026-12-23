@@ -31,6 +31,24 @@ use crate::views::shared_tab::{
 const LIBRARY_KEY: &str = "library";
 const NEW_FOLDER_PLACEHOLDER: &str = "conversation.shared.folder_name";
 const ITEM_SCAN_LIMIT: usize = 5000;
+const ONENOTE_APP_ID: &str = "0d820ecd-def2-4297-adad-78056cde7c78";
+
+fn open_tab_url(tab: &ChannelTabRecord, url: &str, cx: &mut App) {
+    if (tab.definition_id.eq_ignore_ascii_case(ONENOTE_APP_ID)
+        || app_base::nox::is_onenote_url(url))
+        && app_base::nox::open_onenote(
+            cx,
+            &app_base::nox::OneNoteTarget {
+                url: Some(url),
+                title: Some(&tab.name),
+                ..Default::default()
+            },
+        )
+    {
+        return;
+    }
+    app_base::open_link::open_url(cx, url);
+}
 
 pub(super) struct SharedState {
     scope: SharedScope,
@@ -223,7 +241,7 @@ impl ConversationView {
         }
         let resolved = self.tab_links.get(&tab.tab_id).map(String::as_str);
         match tab_action(&tab, resolved) {
-            TabAction::Browser(url) => app_base::open_link::open_url(cx, &url),
+            TabAction::Browser(url) => open_tab_url(&tab, &url, cx),
             TabAction::ResolveLink => self.resolve_tab_link(tab, channel_id, cx),
         }
     }
@@ -238,10 +256,10 @@ impl ConversationView {
         let state = self.app.read(cx);
         let engine = state.engine.clone().filter(|_| !state.mode.demo);
         let Some(engine) = engine else {
-            app_base::open_link::open_url(cx, &fallback);
+            open_tab_url(&tab, &fallback, cx);
             return;
         };
-        let tab_id = tab.tab_id;
+        let tab_id = tab.tab_id.clone();
         let lookup = {
             let tab_id = tab_id.clone();
             runtime::spawn(async move { engine.channel_tab_web_url(&channel_id, &tab_id).await })
@@ -256,7 +274,7 @@ impl ConversationView {
                     }
                     None => fallback,
                 };
-                app_base::open_link::open_url(cx, &target);
+                open_tab_url(&tab, &target, cx);
             })
             .ok();
         })
@@ -439,6 +457,23 @@ impl ConversationView {
                 let Some(entry) = self.library_entry(index) else {
                     return;
                 };
+                let is_onenote = entry.is_onenote_package
+                    || (!entry.is_folder()
+                        && (app_base::nox::is_onenote_file_name(&entry.name)
+                            || app_base::nox::is_onenote_url(&entry.web_url)));
+                if is_onenote
+                    && !entry.web_url.is_empty()
+                    && app_base::nox::open_onenote(
+                        cx,
+                        &app_base::nox::OneNoteTarget {
+                            url: Some(&entry.web_url),
+                            title: Some(&entry.name),
+                            ..Default::default()
+                        },
+                    )
+                {
+                    return;
+                }
                 if entry.is_folder() {
                     if let Some(path) = self.shared.path.as_mut() {
                         path.enter(&entry);
